@@ -68,6 +68,17 @@ test('diagnostic failure cannot escape a timer or unload, or falsely certify com
  const f=fixture();f.install();f.recorder.configure({},()=>{throw Error('unavailable');});f.ready();f.show();f.resolved();assert.doesNotThrow(()=>f.advance(3000));assert.equal(f.recorder.run.status,'in-progress');assert.ok(f.recorder.run.unavailable.includes('diagnostic-state'));assert.doesNotThrow(()=>f.recorder.dispose());
 });
 
+test('startup action timing covers file creation and deferred tabs without recording paths or ordinary tabs',async()=>{
+ const f=fixture(),create=async(path:string)=>path,load=async()=>true,prototype={loadIfDeferred:load};
+ f.app.vault.create=create;f.install();f.recorder.observeActions(prototype,null);f.ready();f.show();
+ const leaf=Object.assign(Object.create(prototype),{app:f.app,isDeferred:false});
+ await leaf.loadIfDeferred();leaf.isDeferred=true;await leaf.loadIfDeferred();
+ assert.equal(await f.app.vault.create('SECRET.md'),'SECRET.md');
+ f.setState({fastStart:{background:{watchStartedAtMs:123,watchMs:234}}});f.recorder.dispose();
+ assert.equal(f.recorder.run.actions?.deferredTab.length,1);assert.equal(f.recorder.run.actions?.fileCreate.length,1);
+ assert.equal((f.recorder.run.fastStart?.background as any).watchStartedAtMs,123);
+ assert.ok(!f.store.export().includes('SECRET'));assert.equal(f.app.vault.create,create);assert.equal(prototype.loadIfDeferred,load);
+});
 test('foreground action recording includes async preparation without changing the promise, receiver or arguments',async()=>{
  const f=fixture();f.install();let finish!:(value:string)=>void,receiver:any,args:any[]=[];
  const promise=new Promise<string>(r=>finish=r),prototype={openFile:function(this:any,...a:any[]){receiver=this;args=a;return promise;}};

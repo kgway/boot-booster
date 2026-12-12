@@ -70,10 +70,10 @@ export class BenchmarkStore {
       background:'Directory nativeListMs, adapter queueWaitMs and applyMs measure different scan steps. Scheduler totals aggregate all callers, including overlapping waits, and may exceed elapsed time; do not sum with phases. Updated/unchanged count inventory entries, including folders.',
       inventory:'inventoryMs observes this watchAndList call including cache preparation. normalInventoryMs is a previous native watchAndList observation for this scope and app API, stored in the inventory snapshot. It is a reference for file-list preparation only, not a counterfactual total startup time.',
       uiReadyState:'Counts and visibility/input conditions captured once when UI readiness is observed. Later tab changes or background recording interruption do not change this snapshot. Legacy runs have no snapshot and require completed, visible recording for automatic comparison.',
-      verification:'progress exports stage, nativePending and scheduler waitingFor only, without paths. watchMs is native watcher setup; indexMs is elapsed preparation of the child index, including scheduler waits. pointStatMs and pointQueueWaitMs cover on-demand checks, including overlapping callers; startupPointStats counts native stats before layout readiness; foregroundStatReuses counts read preflights reused within the same foreground operation. A later open or mutation requires a fresh check. Do not sum these with startup phases.',
+      verification:'progress exports stage, nativePending and scheduler waitingFor only, without paths. watchStartedAtMs and watchMs locate native watcher setup and its duration. indexMs is elapsed preparation of the child index, including scheduler waits. pointStatMs and pointQueueWaitMs cover on-demand checks, including overlapping callers; startupPointStats counts native stats before layout readiness; foregroundStatReuses counts read preflights reused within the same foreground operation. A later open or mutation requires a fresh check. Do not sum these with startup phases.',
       application:'The history application column uses observed cached inventory, workspace hints, streamed program reads and early metadata preload. Configuration.compatibility records the startup decision, not a later setting change. Applied does not claim a measured speed improvement. Legacy records without sufficient evidence remain unknown.',
       responsiveness:'Delay of the existing 1-second recorder timer beyond its target time, from recorder installation onwards. Indicates renderer scheduling delay; does not identify its cause or measure native app launch.',
-      actions:'First 20 observed calls per action after UI ready and before recording ends. noteOpen includes Boot Booster foreground preparation; tabOverview includes the native show promise. Method completion is not a painted frame or keyboard input latency. Nested calls can overlap; do not sum. No action means unobserved, not zero latency.',
+      actions:'First 20 observed calls per action after UI ready and before recording ends. noteOpen includes foreground preparation. fileCreate covers Vault.create. tabOverview covers the native show promise. deferredTab covers loading a deferred view. Method completion is not a painted frame or keyboard input latency. Nested calls can overlap; do not sum. No action means unobserved, not zero latency.',
       privacy:'No vault name, note paths or note contents. Historical runs may contain user-entered labels. New runs do not record labels. Stored only on this device; copying does not send data.'
     },runs:history.slice(-HISTORY_LIMIT)},null,2);
   }
@@ -118,6 +118,11 @@ export class StartupRecorder {
   /** Install outside foreground preparation so its waiting time is included. */
   observeActions(leafPrototype:unknown,tabSwitcher:unknown):void{
     this.observeAction(leafPrototype,'openFile','noteOpen',receiver=>record(receiver).app===this.app);
+    this.observeAction(this.app.vault,'create','fileCreate',()=>true);
+    this.observeAction(leafPrototype,'loadIfDeferred','deferredTab',receiver=>{
+      const leaf=record(receiver);
+      return leaf.app===this.app&&leaf.isDeferred===true&&!leaf.working;
+    });
     this.observeAction(tabSwitcher,'show','tabOverview',()=>true);
   }
   private observeAction(value:unknown,name:string,key:string,accept:(receiver:unknown)=>boolean):void{
@@ -172,7 +177,7 @@ export class StartupRecorder {
     this.run.observation={...this.run.observation,atMs:round(this.runtime.now()),checkpoint};
     this.run.fastStart=fast?Object.fromEntries(['phase','startupCalls','cacheState','seeded','scanned','provisionalAtMs','verifiedAtMs','idleWaits','pointStats','startupPointStats','foregroundStatReuses','pointStatMs','pointQueueWaitMs','cacheLoadMs','seedMs','inventoryMs','normalInventoryMs'].map(k=>[k,fast[k]])):null;
     // Copy only explicit numeric fields; diagnostics can contain note paths.
-    if(fast?.background)this.run.fastStart!.background=Object.fromEntries(['startedAtMs','watchMs','indexMs','directories','nativeListMs','queueWaitMs','applyMs','unchanged','updated','missingChecks'].map(k=>[k,record(fast.background)[k]]));
+    if(fast?.background)this.run.fastStart!.background=Object.fromEntries(['startedAtMs','watchStartedAtMs','watchMs','indexMs','directories','nativeListMs','queueWaitMs','applyMs','unchanged','updated','missingChecks'].map(k=>[k,record(fast.background)[k]]));
     if(fast?.progress)this.run.fastStart!.progress=Object.fromEntries(['stage','nativePending','waitingFor'].map(k=>[k,record(fast.progress)[k]]));
     if(fast?.scheduler)this.run.fastStart!.scheduler=Object.fromEntries(['waitMs','hiddenMs','foregroundMs','quietMs','yieldMs','yields'].map(k=>[k,record(fast.scheduler)[k]]));
     this.run.startup=queue?Object.fromEntries(['first','pluginLoading','auditRequired','waitingForInventory','waitingForMetadata','hintedWorkspaceViews','lazyLoaderPresent','failures','tabSnapshotsSkipped','metadataPreloadStarted'].map(k=>[k,queue[k]])):null;

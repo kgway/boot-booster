@@ -16,7 +16,7 @@ import {startMetadataPreload} from './metadata-preload';
 import {PluginFiles} from './plugin-files';
 import {promoteBooster} from './early-order';
 import {inventoryStatus,inventorySaving,compareStartups,comparisonText,seconds} from './feedback';
-import {guardViewState,defersInitialView} from './view-guard';
+import {guardViewState,defersInitialView,deferredStatus} from './view-guard';
 import {Localizer,LanguageChoice,Translator} from './i18n';
 import {record,isMethod,parseJSON,callMethod} from './runtime';
 import {patchMethods} from './method-patch';
@@ -101,6 +101,7 @@ export default class BootBooster extends Plugin {
       const scope=this.settings.scope;const key=`boot-booster:snapshot:v2:${root}:${scopeKey(scope)}`;
       this.fastStart=new FastStart({api:apiVersion,allowUnverified,adapter:this.app.vault.adapter,scope,mode:this.fastMode,scheduler:this.scheduler,text:this.text,
         ready:()=>new Promise(resolve=>this.app.workspace.onLayoutReady(resolve)),startup:()=>!this.app.workspace.layoutReady,beforeRecognize:protect,
+        choosingTab:()=>record(record(this.app).mobileTabSwitcher).isVisible===true,
         load:()=>{const raw=window.localStorage.getItem(key);if(raw)return parseJSON(raw);
           if(!scope.all&&scope.folders.length===1){const old=window.localStorage.getItem(`boot-booster:snapshot:v1:${root}:${scope.folders[0]}`);if(old){const s=record(parseJSON(old));if(s.version===1&&s.target===scope.folders[0])return {...s,version:2,scope};}}return null;},
         save:s=>window.localStorage.setItem(key,JSON.stringify(s)),changed:reason=>{if(!this.stopped&&this.fastStart?.phase==='failed')new Notice('Boot Booster: '+reason,0);},
@@ -135,13 +136,16 @@ export default class BootBooster extends Plugin {
     const scheduler=this.scheduler;
     const scanning=()=>!this.stopped&&(this.fastStart?.phase==='provisional'||this.fastStart?.phase==='reconciling');
     this.register(protectForeground(record(this.app).mobileTabSwitcher,'show',scheduler,scanning,{coalesce:true}));
+    // Native creation checks existence before reaching the adapter's write.
+    for(const name of ['create','createBinary','createFolder'])this.register(protectForeground(this.app.vault,name,scheduler,scanning));
     if(isMethod(originalOpen)&&isMethod(originalState)){
     const open=async(receiver:WorkspaceLeaf,file:TFile,args:unknown[])=>{
       if(record(receiver).app!==this.app||!scanning())return originalOpen.apply(receiver,[file,...args]);
       const release=scheduler.beginForeground(file.path);
       try{return await originalOpen.apply(receiver,[file,...args]);}finally{release();}
     };
-    const state=guardViewState(originalState,{owns:leaf=>leaf.app===this.app,scanning,scheduler,deferOnly:(leaf,state)=>defersInitialView(leaf,state,apiVersion,this.appliedCompatibility.allowed&&!this.appliedCompatibility.verified),
+    const status=deferredStatus(()=>this.text('openingNote'));this.register(status.dispose);
+    const state=guardViewState(originalState,{owns:leaf=>leaf.app===this.app,scanning,scheduler,opening:status.show,deferOnly:(leaf,state)=>defersInitialView(leaf,state,apiVersion,this.appliedCompatibility.allowed&&!this.appliedCompatibility.verified),
       ensure:path=>this.fastStart!.ensurePath(path)});
     const undo=patchMethods([{host:WorkspaceLeaf.prototype,name:'openFile',replacement:function(this:WorkspaceLeaf,file:TFile,...args:unknown[]){return open(this,file,args);}},
       {host:WorkspaceLeaf.prototype,name:'setViewState',replacement:state}]);

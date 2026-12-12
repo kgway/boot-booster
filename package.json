@@ -1,6 +1,6 @@
 {
   "name": "boot-booster",
-  "version": "1.14.8",
+  "version": "1.14.10",
   "private": true,
   "license": "MIT",
   "packageManager": "pnpm@11.19.0",

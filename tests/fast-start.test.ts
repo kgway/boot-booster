@@ -61,6 +61,19 @@ test('a stale write cannot overwrite an external edit, fresh reads can then be e
 test('empty new files and Templater process writes do not require a global scan',async()=>{
  const f=fixture();await f.a.watchAndList();await f.a.write('Archive/new.md','');await f.a.process('Archive/a.md',()=> 'template');assert.equal(f.watch(),0);assert.equal(f.writes(),2);
 });
+test('creating a note overtakes queued index checks without bypassing a failed write preflight',async()=>{
+ const f=fixture();await f.a.watchAndList();const stat=f.a.fs.stat,order:string[]=[];
+ let unblock!:()=>void,started!:()=>void;const gate=new Promise<void>(r=>unblock=r),running=new Promise<void>(r=>started=r);
+ f.a.fs.stat=async(path:string)=>{order.push(path);if(path==='/vault/active.md'){started();await gate;}return stat(path);};
+ const first=f.fast.ensurePath('active.md',false,false);await running;
+ const indexing=f.fast.ensurePath('Other/b.md',false,false);await new Promise(r=>setImmediate(r));
+ const creating=f.a.write('new.md','');await new Promise(r=>setImmediate(r));
+ unblock();await Promise.all([first,indexing,creating]);
+ assert.ok(order.indexOf('/vault/new.md')<order.indexOf('/vault/Other'));assert.equal(f.scheduler.hasForeground(),false);
+ f.a.fs.stat=async()=>{throw Error('permission denied');};
+ await assert.rejects(f.a.write('denied.md',''),/permission/);assert.equal(f.scheduler.hasForeground(),false);assert.equal(f.writes(),1);
+ f.a.fs.stat=stat;await f.fast.dispose();
+});
 test('stale absence cannot be used to overwrite an externally created destination',async()=>{
  const f=fixture();await f.a.watchAndList();f.disk.set('Archive/new.md',file('Archive/new.md'));await assert.rejects(f.a.write('Archive/new.md',''));assert.equal(f.writes(),0);
 });
@@ -135,6 +148,17 @@ test('a foreground refresh during directory enumeration cannot be reverted by st
  await f.fast.verify();await f.flush();assert.equal(f.a.files['Archive/a.md'].mtime,9);assert.equal(f.saved()?.entries.find(e=>e.name==='Archive/a.md')?.mtime,9);
 });
 
+test('whole-vault seeding respects root deletions, type changes and out-of-order nested directories',async()=>{
+ const f=fixture({...base,scope:{all:true,folders:[]},entries:[
+  file('gone.md'),dir('gone'),file('gone/a.md'),dir('active.md'),file('active.md/old.md'),
+  file('Archive/sub/n.md'),dir('Archive/sub'),dir('Archive')]});
+ const quick=f.a.quickList;
+ f.a.quickList=(root:string,e:Entry)=>{const slash=e.name.lastIndexOf('/');if(slash>=0)assert.equal(f.a.files[e.name.slice(0,slash)]?.type,'folder');quick(root,e);};
+ await f.a.watchAndList();assert.equal(f.fast.seeded,2);assert.ok(f.a.files['Archive/sub/n.md']);
+ assert.equal(f.a.files['active.md'].type,'file');
+ for(const path of ['gone.md','gone','gone/a.md','active.md/old.md'])assert.equal(f.a.files[path],undefined);
+ await f.fast.dispose();
+});
 test('automatic mode retains ordinary scanning for a fast previous inventory',async()=>{const f=fixture({...base,normalScanMs:300},'auto');await f.a.watchAndList();assert.equal(f.scans(),1);assert.equal(f.fast.phase,'normal');});
 test('automatic mode uses a slow sufficiently large inventory',async()=>{const s={...base,normalScanMs:3000,entries:[dir('Archive'),...Array.from({length:1000},(_,i)=>file('Archive/'+i+'.md'))]};const f=fixture(s,'auto');await f.a.watchAndList();assert.equal(f.scans(),0);assert.equal(f.fast.phase,'provisional');});
 test('invalid cached inventory falls back without seeding stale paths',async()=>{const f=fixture({...base,entries:[...base.entries,file('Archive/../escape.md')]});await f.a.watchAndList();assert.equal(f.scans(),1);assert.equal(f.a.files['Archive/../escape.md'],undefined);});
@@ -193,15 +217,21 @@ test('a large directory finishes reconciliation even during continuous input',as
  const f=fixture();for(let i=0;i<1000;i++)f.disk.set('Archive/f'+i+'.md',file('Archive/f'+i+'.md'));await f.a.watchAndList();
  const readdir=f.a.fs.readdir;f.scheduler.activity(600000);
  f.a.fs.readdir=async(path:string)=>{f.scheduler.activity(600000);return readdir(path);};
- await f.fast.verify();assert.equal(f.fast.phase,'verified');assert.equal(f.fast.scanned,f.disk.size);assert.equal(f.scheduler.timing.quietMs,160);assert.equal(f.writes(),0);
+ await f.fast.verify();assert.equal(f.fast.phase,'verified');assert.equal(f.fast.scanned,f.disk.size);assert.ok(f.scheduler.timing.quietMs>=5000&&f.scheduler.timing.quietMs<5300);assert.equal(f.writes(),0);
 });
 
-test('external monitoring starts even when a foreground view holds the inventory scan',async()=>{
- const f=fixture();await f.a.watchAndList();const release=f.scheduler.beginForeground();
+test('native watcher setup cannot get between a startup tab check and its content read',async()=>{
+ const f=fixture();await f.a.watchAndList();
  let resume!:()=>void;const gate=new Promise<void>(resolve=>{resume=resolve;});
  const idle=f.scheduler.idle.bind(f.scheduler);f.scheduler.idle=async(...args)=>{await gate;await idle(...args);};
  const scan=f.fast.verify();await new Promise(r=>setImmediate(r));
- try{assert.equal(f.watch(),1);assert.equal(f.fast.scanned,0);}finally{release();resume();await scan;}
+ const release=f.scheduler.beginForeground('Archive/a.md');
+ try{
+  await f.fast.ensurePath('Archive/a.md');assert.equal(f.watch(),0);
+  assert.equal(await f.a.read('Archive/a.md'),'body');
+  f.disk.set('Archive/before-watch.md',file('Archive/before-watch.md'));
+ }finally{release();resume();await scan;}
+ assert.equal(f.watch(),1);assert.ok(f.a.files['Archive/before-watch.md']);assert.equal(f.fast.phase,'verified');
 });
 
 test('returning to the app finds unnotified nested adds, edits and deletes without restarting the native watcher',async()=>{

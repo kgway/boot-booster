@@ -108,6 +108,8 @@
   "counts": "Checked {entries} entries in {folders} folders.",
   "vaultRoot": "the vault root",
   "waitingLayout": "Waiting for tabs to be restored.",
+  "openingNote": "Opening note…",
+  "firstActions": "Giving priority to your first actions after startup.",
   "watching": "Setting up file change monitoring.",
   "indexing": "Preparing the file list for verification.",
   "listing": "Reading the file list in {folder}.",

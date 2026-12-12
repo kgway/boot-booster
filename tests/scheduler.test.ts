@@ -1,4 +1,24 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {IdleScheduler} from '../src/scheduler';
+test('the watcher gives the first action time to start and waits for its completion even past the input deadline',async()=>{
+ let time=0,release:(()=>void)|undefined;
+ const s=new IdleScheduler(()=>true,()=>time,async ms=>{
+  time+=ms;
+  if(time>=1800&&!release)release=s.beginForeground('daily.md');
+  if(time>=5400)release?.();
+ });
+ await s.beforeWatch();assert.ok(time>=5400&&time<5600);assert.equal(s.hasForeground(),false);
+});
+test('an open tab overview gets a bounded selection window before watcher setup',async()=>{
+ let time=0;const s=new IdleScheduler(()=>true,()=>time,async ms=>{time+=ms;});
+ await s.beforeWatch(()=>true);assert.ok(time>=5000&&time<5100);
+ const start=time;await s.beforeWatch(()=>false);assert.ok(time-start>=2000&&time-start<2100);
+});
+test('watcher grace yields to new input and drains immediately on unload',async()=>{
+ let time=0,renewed=false;
+ const s=new IdleScheduler(()=>true,()=>time,async ms=>{time+=ms;if(time>=1900&&!renewed){renewed=true;s.activity(1800);}});
+ await s.beforeWatch();assert.ok(time>=3700&&time<3900);
+ const end=time;s.drain();await s.beforeWatch();assert.equal(time-end,12);
+});
 test('background yields while input is active and rechecks input received during the yield',async()=>{
  let time=0,sleeps=0;const s=new IdleScheduler(()=>true,()=>time,async ms=>{time+=ms;sleeps++;if(sleeps===1)s.activity(100);});s.activity(160);await s.idle();assert.ok(time>=180);assert.ok(s.waits>0);
 });

@@ -12,3 +12,11 @@
 .boot-booster-measurements { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .boot-booster-measurements th, .boot-booster-measurements td { padding: var(--size-4-2); text-align: left; white-space: nowrap; }
 .boot-booster-fast-tabs .mobile-tab-preview { height: 72px; }
+.boot-booster-opening {
+  margin: auto;
+  padding: var(--size-4-4);
+  text-align: center;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  pointer-events: none;
+}

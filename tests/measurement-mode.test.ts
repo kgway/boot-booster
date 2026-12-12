@@ -25,6 +25,26 @@ test('optimized onload ignores old scheduling flags and never reorders or saves 
  }finally{p.onunload();registered.reverse().forEach(fn=>fn());}
 });
 
+test('native note creation gets foreground priority before its existence check',async()=>{
+ const Boot=require('../src/main').default,p=new Boot(),cleanup:(()=>void)[]=[],expected=Error('creation failure');
+ p.register=(fn:()=>void)=>cleanup.push(fn);p.fastStart={phase:'provisional'};
+ const vault:any={on:()=>({})};let fail=false;
+ for(const name of ['create','createBinary','createFolder'])vault[name]=async function(path:string,content:unknown){
+  assert.equal(this,vault);assert.equal(p.scheduler.hasForeground(),p.fastStart.phase==='provisional');
+  await Promise.resolve();if(fail)throw expected;return {path,content};
+ };
+ const originals={...vault};p.app={vault,workspace:{on:()=>({}),getActiveFile:()=>null}};
+ try{
+  p.installActivityHooks();
+  for(const name of ['create','createBinary','createFolder']){
+   const content={};assert.deepEqual(await vault[name]('new',content),{path:'new',content});assert.equal(p.scheduler.hasForeground(),false);
+  }
+  fail=true;await assert.rejects(vault.create('new',''),e=>e===expected);assert.equal(p.scheduler.hasForeground(),false);
+  fail=false;p.fastStart.phase='verified';await vault.create('later','');assert.equal(p.scheduler.hasForeground(),false);
+ }finally{cleanup.reverse().forEach(fn=>fn());}
+ for(const name of ['create','createBinary','createFolder'])assert.equal(vault[name],originals[name]);
+});
+
 test('unloading while settings are loading cannot install optimizers or hooks afterward',async()=>{
  const Boot=require('../src/main').default,root='unload-test',data=new Map<string,string>([['boot-booster:measurement:preferences:v1:'+root,JSON.stringify({enabled:false,mode:'optimized',label:''})],['boot-booster:fast-enabled:'+root,'always']]);
  (globalThis as any).localStorage={getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>data.set(k,v),removeItem:(k:string)=>data.delete(k)};

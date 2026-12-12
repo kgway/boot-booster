@@ -16,6 +16,8 @@
 
 ## 今回確認すること
 
+- 1.14.10では、起動直後にタブ一覧から別のノートを開き、本文が表示されるか確認してください。デイリーノートを開く操作や、新規ノートの作成・編集・保存も試せます。
+
 - 1.14.8では、Obsidianを閉じている間と別アプリに切り替えている間に、外部のファイル管理アプリで試しのノートをVaultのフォルダに追加し、Obsidianを開いた後で一覧へ出ることを確認してください。試しのノートを外部で編集・削除した場合も確認できます。
 
 - Obsidian 1.15.1で起動し、起動記録の「適用」を確認してください。「自動」では、アプリ更新後に通常起動を測り直します。
@@ -55,7 +57,7 @@ Obsidianを終了し、バックアップの本体3ファイルを戻します�
 
 Close Obsidian and back up your vault before installing. Extract `boot-booster` into `.obsidian/plugins/`. When updating, replace only `main.js`, `manifest.json` and `styles.css`, keeping `data.json`. Enable Boot Booster after reopening Obsidian. This is a trial candidate; the stable release is available in Community plugins.
 
-For 1.14.6, create, rename and delete a test folder during and after inventory verification. Include a test note and confirm that it opens after moving the folder. Deleted folders should stay deleted and new folders should remain visible. Check that the selected startup note behaves as before.
+For 1.14.10, open a restored tab immediately after startup and check that its contents appear. Try opening today's daily note and creating, editing and saving a new note.
 
 Validated Android versions are Obsidian API 1.13.8 / 1.14.4 / 1.15.0 / 1.15.1. Other versions use normal startup until permitted on this device. The first startup builds a reference inventory. Automatic mode measures normal startup again after an app update. The interface starts in Japanese when Obsidian uses Japanese, and in English otherwise. The Language dropdown switches it immediately and saves the preference on this device.
 

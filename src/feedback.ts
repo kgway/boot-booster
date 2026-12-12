@@ -31,6 +31,9 @@ export function inventoryStatus(fast:FastStart|null,waiting:IdleScheduler['waiti
   // A completed normal scan schedules a snapshot for later; it is not saved yet.
   if(fast.phase==='normal')return {...simple(fast.progress.stage==='normal-reading'?'normalReading':'normalLoaded'),detail:fast.reasonKey==='snapshotFailed'?reason:''};
   const count=t('counts',{entries:fast.scanned.toLocaleString(),folders:fast.background.directories.toLocaleString()});
+  if(fast.progress.stage==='before-watch'&&waiting!=='hidden'){
+    return {...simple('waiting'),detail:t('firstActions'),next:t('afterWatch')};
+  }
   const folder=fast.progress.path||t('vaultRoot');
   const work=fast.progress.stage==='waiting-layout'?t('waitingLayout'):fast.progress.stage==='watching'?t('watching'):fast.progress.stage==='indexing'?t('indexing'):fast.progress.nativePending?t('listing',{folder}):fast.progress.stage==='finishing'?t('finishing'):fast.background.startedAtMs===null?t('afterUi'):t('comparing',{folder});
   if(waiting!=='none'&&waiting!=='stopped'&&!fast.progress.nativePending){

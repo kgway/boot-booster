@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.14.10
+
+- Give startup note creation, Daily Notes and tab selection time to finish before Android file monitoring starts.
+- Show the native tab icons in lightweight previews on Android 1.15.1. Show a short loading message when a restored note takes time to open.
+- Prepare cached files in one pass and record creation, deferred tab loads and monitoring start times in the local diagnostics.
+
+## 1.14.9
+
+- Preserve note-open requests that overlap another view's preparation, including tabs opened without selecting them and hidden-tab restoration.
+- Give new note creation and mutation preflight checks priority over queued indexing checks during cached startup.
+
 ## 1.14.8
 
 - Support Android Obsidian 1.15.1 and identify Boot Booster in the unverified-version prompt.
