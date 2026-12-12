@@ -18,11 +18,15 @@ export function fastTabs(switcherValue:unknown,bridgeValue:unknown,workspaceValu
   const originalRender=switcher.render;
   const inline='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#boot-booster-';
   const previewHooks=new Map<ReturnType<typeof record>,()=>void>();
+  const currentPreviews=()=>{
+    const previews=switcher.tabPreviews;
+    return previews instanceof Map?Array.from(previews.values(),record):Object.values(record(previews)).map(record);
+  };
   const restoreImage=(preview:ReturnType<typeof record>)=>{const image=record(preview.previewImgEl),src=callMethod(image,'getAttribute','src'),id=record(preview.leaf).id;
     if(typeof src==='string'&&src.startsWith(inline)&&typeof switcher.cacheDir==='string'&&typeof id==='string')image.src=`${switcher.cacheDir}leaf-${id}.png?${Date.now()}`;
   };
   const preparePreviews=()=>{
-    const previews=new Set(Object.values(record(switcher.tabPreviews)).map(record));
+    const previews=new Set(currentPreviews());
     for(const [preview,undo] of previewHooks)if(!previews.has(preview)){undo();previewHooks.delete(preview);}
     for(const preview of previews){
       if(!previewHooks.has(preview)){
@@ -45,7 +49,7 @@ export function fastTabs(switcherValue:unknown,bridgeValue:unknown,workspaceValu
       }
     }
   };
-  const restoreImages=()=>{for(const value of Object.values(record(switcher.tabPreviews)))restoreImage(record(value));};
+  const restoreImages=()=>{for(const preview of currentPreviews())restoreImage(preview);};
   const render=isMethod(originalRender)&&/tabPreviews/.test(Function.prototype.toString.call(originalRender))?function(this:unknown,...args:unknown[]){
     if(stopped||!enabled()){restoreImages();return originalRender.apply(this,args);}
     // Native constructors append leaf-id.png to cacheDir. A one-pixel GIF with

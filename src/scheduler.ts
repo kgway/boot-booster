@@ -40,9 +40,23 @@ export class IdleScheduler {
     // Input can arrive during the yield.
     if(!this.draining&&(!this.visible()||this.held||this.now()<quietUntil()))return this.idle(minQuietMs,quietDeadline);
   }
-  /** Small scan batches share a 4 ms budget, rather than sleeping per folder/batch.
-   * Check every boundary so input/foreground holds always take precedence. */
+  /** Android watcher setup can monopolize the native file bridge. Reserve
+   * the first two seconds after layout for interaction. Input can extend
+   * this to five seconds. Foreground holds still take precedence. */
+  async beforeWatch(choosingTab?:()=>boolean):Promise<void> {
+    const start=this.now();
+    this.quietUntil=Math.max(this.quietUntil,start+2000);
+    const deadline=start+5000;
+    await this.idle(0,deadline);
+    // show() resolves before the user actually selects a tab.
+    while(!this.draining&&this.now()<deadline&&choosingTab?.()){
+      this.quietUntil=Math.max(this.quietUntil,this.now()+240);
+      await this.idle(0,deadline);
+    }
+  }
   inputGrace(ms:number):Promise<void>{return this.idle(0,this.now()+ms);}
+  /** Small scan batches share a 4 ms budget. Check every boundary so input
+   * and foreground holds always take precedence. */
   async checkpoint(maxInputWait=Infinity):Promise<void> {
     if(this.stopped)throw new Error('Background scan stopped');
     if((!this.draining&&(!this.visible()||this.held||(maxInputWait>0&&this.now()<this.quietUntil)))||this.now()-this.yieldedAt>=4)await this.inputGrace(maxInputWait);

@@ -36,6 +36,18 @@ test('initial deferral requires the exact supported native branch, never an exis
  assert.equal(defersInitialView(leaf,{...state,title:undefined},'1.14.4'),false);assert.equal(defersInitialView(leaf,{...state,icon:''},'1.14.4'),false);
  leaf.app.viewRegistry.getViewCreatorByType=()=>undefined;assert.equal(defersInitialView(leaf,state,'1.14.4'),false);
 });
+test('a pending deferred note status clears on success and failure and never decorates the editor',async()=>{
+ const scheduler=new IdleScheduler(()=>true),leaf={isDeferred:true},state={type:'markdown',state:{file:'tab.md'}};
+ let shown=0,cleared=0,fail=false;
+ const fn=guardViewState(async()=>{},{
+  owns:()=>true,scanning:()=>true,scheduler,
+  opening:()=>{shown++;return ()=>{cleared++;};},
+  ensure:async()=>{if(fail)throw Error('stat failed');}
+ });
+ await fn.call(leaf,state);fail=true;await assert.rejects(fn.call(leaf,state),/stat failed/);
+ leaf.isDeferred=false;fail=false;await fn.call(leaf,state);
+ assert.equal(shown,2);assert.equal(cleared,2);assert.equal(scheduler.hasForeground(),false);
+});
 test('a deferred-only request cannot overtake a same-leaf foreground preparation',async()=>{
  const scheduler=new IdleScheduler(()=>true),leaf={};let finish!:()=>void,calls=0;const gate=new Promise<void>(r=>finish=r);
  const fn=guardViewState(()=>{calls++;},{owns:()=>true,scanning:()=>true,deferOnly:(_l,state)=>state.deferred===true,ensure:()=>gate,scheduler});
@@ -48,6 +60,24 @@ test('an explicit note open during preparation waits and opens the requested not
  let completed=false;const next=f.wrapped.call(f.leaf,requested).then(()=>{completed=true;});
  await Promise.resolve();assert.equal(completed,false);assert.equal(f.calls(),0);
  f.finish();await Promise.all([previous,next]);assert.deepEqual(f.states,[first,requested]);assert.equal(f.checks(),2);assert.equal(f.scheduler.hasForeground(),false);
+});
+
+test('a note opened with active false during preparation still replaces the requested tab',async()=>{
+ const f=fixture(),first={type:'markdown',state:{file:'old.md'},active:false},requested={type:'markdown',state:{file:'new.md'},active:false};
+ const previous=f.wrapped.call(f.leaf,first);await Promise.resolve();
+ const next=f.wrapped.call(f.leaf,requested);f.finish();await Promise.all([previous,next]);
+ assert.deepEqual(f.states,[first,requested]);assert.equal(f.scheduler.hasForeground(),false);
+});
+
+test('an explicit note open waits for native hidden-tab restoration to finish',async()=>{
+ const scheduler=new IdleScheduler(()=>true),leaf={working:false},states:string[]=[];let finish!:()=>void;
+ const gate=new Promise<void>(r=>finish=r);
+ const fn=guardViewState(async(state:any)=>{if(leaf.working)return;leaf.working=true;states.push(state.state.file);if(state.hidden)await gate;leaf.working=false;},
+  {owns:()=>true,scanning:()=>true,deferOnly:(_leaf,state)=>state.hidden===true,ensure:async()=>{},scheduler});
+ const restored=fn.call(leaf,{type:'markdown',state:{file:'old.md'},hidden:true});
+ assert.equal(scheduler.hasForeground(),false);
+ const opened=fn.call(leaf,{type:'markdown',state:{file:'new.md'},active:true});finish();await Promise.all([restored,opened]);
+ assert.deepEqual(states,['old.md','new.md']);assert.equal(scheduler.hasForeground(),false);
 });
 
 test('active opens wait through our native call and preserve rapid request order',async()=>{

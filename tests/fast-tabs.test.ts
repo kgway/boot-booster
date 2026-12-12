@@ -61,6 +61,15 @@ test('closed previews retire inherited hooks and locked preview methods fall bac
  assert.ok(locked.previewImgEl.src.startsWith('cache/leaf-two.png?'));dispose();
 });
 
+test('Android Map previews retain their native icons after image load and restore on unload',()=>{
+ const image={src:'',getAttribute(){return this.src;}},preview={previewImgEl:image,leaf:{id:'one'},visible:false,togglePlaceholder(visible:boolean){this.visible=visible;}};
+ const original=preview.togglePlaceholder;
+ const switcher={cacheDir:'cache/',tabPreviews:new Map<string,typeof preview>(),show(){/* takeScreenshot */return Promise.resolve();},
+  render(){image.src=this.cacheDir+'leaf-one.png';this.tabPreviews=new Map([['one',preview]]);}};
+ const dispose=fastTabs(switcher,{nativePromise(){return Promise.resolve();}},{getMostRecentLeaf(){}},'app','1.15.1',()=>true);
+ switcher.render();preview.togglePlaceholder(false);assert.equal(preview.visible,true);
+ dispose();assert.equal(preview.togglePlaceholder,original);assert.ok(image.src.startsWith('cache/leaf-one.png?'));
+});
 test('previews created before fast tab rendering also use native placeholders',()=>{
  const image={src:'cache/leaf-one.png',getAttribute(){return this.src;}},preview={previewImgEl:image,leaf:{id:'one'},visible:false,togglePlaceholder(visible:boolean){this.visible=visible;}};
  const switcher={cacheDir:'cache/',tabPreviews:{one:preview},show(){/* takeScreenshot */return Promise.resolve();},render(){return Object.keys(this.tabPreviews);}};

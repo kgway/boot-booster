@@ -108,6 +108,8 @@
   "counts": "{entries}項目を確認・{folders}フォルダを読み取り。",
   "vaultRoot": "Vault直下",
   "waitingLayout": "タブの復元を待っています。",
+  "openingNote": "ノートを開いています…",
+  "firstActions": "起動直後の操作を優先しています。",
   "watching": "ファイル変更の監視を準備しています。",
   "indexing": "確認するファイル一覧を整理しています。",
   "listing": "「{folder}」の一覧を取得中です。",

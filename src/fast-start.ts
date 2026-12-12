@@ -12,7 +12,7 @@ export interface FastPort {
   api:string; adapter:unknown; scope:Scope; mode?:'auto'|'always'; scheduler?:IdleScheduler; text?:Translator; allowUnverified?:boolean;
   load():unknown; save(snapshot:Snapshot):void; changed(message:string):void;
   defer(callback:()=>void,ms:number):unknown;
-  ready?():Promise<void>; startup?():boolean; beforeRecognize?():void;
+  ready?():Promise<void>; startup?():boolean; choosingTab?:()=>boolean; beforeRecognize?():void;
 }
 const visible=(p:string)=>p.split('/').every(s=>s&&!s.startsWith('.')&&!['__proto__','constructor','prototype','hasOwnProperty'].includes(s));
 // Symbol.for also survives plugin module reloads. A draining/failed owner must
@@ -44,7 +44,7 @@ export class FastStart {
   inventoryMs:number|null=null;
   readonly progress={stage:'idle',path:'',nativePending:false};
   get normalInventoryMs():number|null{return typeof this.normalScanMs==='number'&&this.normalScanMs>=0?this.normalScanMs:null;}
-  readonly background={startedAtMs:null as number|null,watchMs:0,indexMs:0,directories:0,nativeListMs:0,queueWaitMs:0,applyMs:0,unchanged:0,updated:0,missingChecks:0};
+  readonly background={startedAtMs:null as number|null,watchStartedAtMs:null as number|null,watchMs:0,indexMs:0,directories:0,nativeListMs:0,queueWaitMs:0,applyMs:0,unchanged:0,updated:0,missingChecks:0};
   startupCalls=0;cacheState:'unread'|'missing'|'invalid'|'loaded'|'unavailable'='unread';
   readonly scheduler:IdleScheduler;
   private a!:AndroidInventoryAdapter;private scope:Scope;private snapshot:Snapshot|null=null;private normalScanMs?:number;
@@ -103,18 +103,10 @@ export class FastStart {
       try {
         const start=performance.now();
         a.files={'/':{type:'folder',realpath:'/'}};
-        const fresh=new Set(live.map(e=>e.name));const roots=new Set(live.filter(e=>e.type==='directory').map(e=>e.name));
-        const cached=this.snapshot.entries.filter(e=>!fresh.has(e.name)&&(!this.scope.all||roots.has(e.name.split('/')[0])));
-        const entries=[...live,...cached];
-        // Only directories need topological ordering. Do not repeatedly split every
-        // file path inside an N log N sort comparator on the startup thread.
-        const directories=entries.filter(e=>e.type==='directory').map(e=>({entry:e,depth:e.name.split('/').length}));
-        directories.sort((x,y)=>x.depth-y.depth);
-        for(const {entry} of directories)a.quickList('',entry);
-        for(const e of entries)if(e.type==='file')a.quickList('',e);
+        const count=this.seed(live,this.snapshot.entries);
         this.seedMs=performance.now()-start;
         this.inventoryMs=performance.now()-inventoryStart;this.progress.stage='waiting';
-        this.seeded=cached.length;this.report('background');
+        this.seeded=count;this.report('background');
       }catch(e){this.phase='failed';this.report('seedFailed');throw e;}finally{this.finishSeed();}
       this.port.defer(()=>{void this.verify().catch(()=>{});},0);
     };
@@ -152,7 +144,8 @@ export class FastStart {
             // Reuse the preflight only inside this foreground operation. A new
             // open, watcher revision or any mutation still requires a fresh stat.
             const sameOperation=!!token&&this.confirmed.get(path)?.foregroundToken===token;
-            await this.ensurePath(path,!mutation&&(!this.scheduler.isPriority(path)||sameOperation));
+            const foreground=mutation||this.scheduler.isPriority(path)||this.scheduler.hasForeground();
+            await this.ensurePath(path,!mutation&&(!this.scheduler.isPriority(path)||sameOperation),foreground);
             if(name==='list')await this.scanDirectory(path,false,[]);
             if(mutation&&before!==this.signature(a.files[path]))throw this.error('externalChange');
             approved?.set(path,before);
@@ -179,6 +172,29 @@ export class FastStart {
     this.undo=patchMethods(this.patches);this.patches=[];
     if(!this.undo){this.installed=false;if(a[inventoryOwner]===this)delete a[inventoryOwner];this.phase='unsupported';this.report('missingApi');return false;}
     return true;
+  }
+  /** Live parents come first. Classify the snapshot in one pass, allocating
+   * depth information only for directories. Root files always come from disk. */
+  private seed(live:Entry[],cached:Entry[]):number {
+    const fresh=new Map<string,Entry['type']>(),files:Entry[]=[],directories:{entry:Entry;depth:number}[]=[];
+    const add=(entry:Entry)=>{
+      if(entry.type==='file')files.push(entry);
+      else directories.push({entry,depth:entry.name.split('/').length});
+    };
+    for(const entry of live){fresh.set(entry.name,entry.type);add(entry);}
+    let count=0;
+    for(const entry of cached){
+      const name=entry.name;
+      if(this.scope.all){
+        const slash=name.indexOf('/');
+        if(slash<0||fresh.get(name.slice(0,slash))!=='directory')continue;
+      }else if(fresh.has(name))continue;
+      add(entry);count++;
+    }
+    directories.sort((x,y)=>x.depth-y.depth);
+    for(const {entry} of directories)this.a.quickList('',entry);
+    for(const entry of files)this.a.quickList('',entry);
+    return count;
   }
   private signature(e:CachedEntry|undefined):string {return e?JSON.stringify([e.type,e.realpath,e.mtime,e.size]):'absent';}
   private pending():boolean{return this.phase==='provisional'||this.phase==='reconciling'||this.phase==='failed';}
@@ -300,8 +316,10 @@ export class FastStart {
     try{
       await this.seedDone;this.progress.stage='waiting-layout';await this.port.ready?.();this.phase='reconciling';
       if(refresh){await this.a.queue(()=>{});}else{
-        // Start native notifications independently of input or foreground waits.
+        // Watch before enumerating so the scan also covers the initial gap.
+        this.progress.stage='before-watch';await this.scheduler.beforeWatch(this.port.choosingTab);
         this.progress.stage='watching';this.progress.nativePending=true;const watchAt=performance.now();
+        this.background.watchStartedAtMs=watchAt;
         try{await this.a.fs.watch(this.a.basePath);}finally{this.background.watchMs+=performance.now()-watchAt;this.progress.nativePending=false;}
       }
       this.progress.stage='waiting';await this.scheduler.inputGrace(maxScanInputWait);this.background.startedAtMs??=performance.now();
