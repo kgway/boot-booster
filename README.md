@@ -2,17 +2,20 @@
 
 **Less waiting. Faster access to your notes.**
 
-Boot Booster cuts startup work in large Android vaults so you can get to your notes sooner.
+Boot Booster starts loading note metadata early on Windows and Android. On Android it can also open large vaults before the file scan finishes.
 
 ## Features
 
-- Open your vault sooner by reusing its saved file list.
-- Cut work from workspace restoration and large plugin file reads.
-- Follow background verification and compare local startup times.
+- Load metadata while other plugins start.
+- Open the selected note ahead of queued reads on Windows and Android 1.16.2.
+- Reuse the file list and speed up tab restoration and large plugin reads on Android.
+- Compare startup times on your device.
 
 ## How it works
 
-The first startup records a file inventory. Later startups can use it provisionally while checking real files in the background. Notes are checked before opening; writes require fresh checks. Workspace display hints reuse Obsidian's deferred views. Large plugin files use Android's local file-reading route without changing other plugins' execution order.
+Boot Booster moves itself to the front of the plugin list for the next launch, preserving the order of other plugins. It starts Obsidian’s own metadata read early. The benefit depends on how much work can overlap. Windows support starts with Obsidian 1.16.2 and uses the standard file scan.
+
+On Android, the first startup records a file inventory. Later startups can use it provisionally while checking real files in the background. Notes are checked before opening; writes require fresh checks. Workspace display hints reuse Obsidian's deferred views. Large plugin files use Android's local file-reading route without changing other plugins' execution order.
 
 The plugin uses internal Obsidian APIs. Note contents are not cached. Inventories and startup records stay on this device; file reading contacts only localhost. No external data transmission or self-updates.
 

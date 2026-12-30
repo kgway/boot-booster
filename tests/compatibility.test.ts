@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {CompatibilityControl,supportsAndroidAdapter,compatibleInventory} from '../src/compatibility';
+import {vaultStorageRoot,CompatibilityControl,supportsAndroidAdapter,compatibleInventory} from '../src/compatibility';
 function store(){const data=new Map<string,string>();return {data,getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);}};}
 test('1.15.0 is supported while future versions require explicit consent',()=>{
  assert.equal(supportsAndroidAdapter('1.15.0'),true);assert.equal(supportsAndroidAdapter('9.9.9'),false);assert.equal(supportsAndroidAdapter('9.9.9',true),true);
@@ -29,4 +29,28 @@ test('malformed and unavailable consent storage cannot grant permission',()=>{
  const s=store();s.data.set('boot-booster:compatibility:v1:vault','{"automatic":"true","acceptedApi":9}');assert.equal(new CompatibilityControl('9.9.9',s,'vault').allowed,false);
  const failed={getItem:()=>{throw Error('denied');},setItem:()=>{throw Error('denied');}};const c=new CompatibilityControl('9.9.9',failed,'vault');
  assert.throws(()=>c.accept(),/denied/);assert.equal(c.allowed,false);assert.throws(()=>c.setAutomatic(true),/denied/);assert.equal(c.allowed,false);
+});
+
+test('Android 1.16.2 and changing root URLs keep consent scoped to one vault and version',()=>{
+ assert.equal(supportsAndroidAdapter('1.16.2'),true);
+ const root='http://localhost/_capacitor_file_/Vault%3F1';
+ const s=store(),control=(stamp:string,api='9.8.7')=>new CompatibilityControl(api,s,vaultStorageRoot(root+'?'+stamp));
+ assert.equal(vaultStorageRoot(root+'?1798214518113'),root);
+ assert.equal(vaultStorageRoot(root+'?token=x'),root+'?token=x');
+ const first=control('1798214518113');first.prompted();
+ assert.equal(control('1798214518215').shouldPrompt(true,true),false);
+ first.accept();assert.equal(control('1798214518220').policy,'accepted');
+ assert.equal(control('1798214518221','9.8.8').shouldPrompt(true,true),true);
+ assert.equal(new CompatibilityControl('9.8.7',s,root+'2').allowed,false);
+ first.setAutomatic(true);assert.equal(control('1798214518222','9.8.8').policy,'automatic');
+});
+test('a silently dropped permission is never reported as saved',()=>{
+ const c=new CompatibilityControl('9.8.7',{getItem:()=>null,setItem(){}});
+ assert.throws(()=>c.accept(),/not saved/);assert.equal(c.allowed,false);
+});
+
+test('desktop vault identity survives process and URL changes without mixing vaults',()=>{
+ const first=vaultStorageRoot('app://one/C:/Notes?123','abc');
+ assert.equal(first,vaultStorageRoot('app://two/C:/Notes?999','abc'));
+ assert.notEqual(first,vaultStorageRoot('app://two/C:/Notes?999','def'));
 });

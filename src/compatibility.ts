@@ -1,6 +1,13 @@
 // These releases share the Android adapter contract inspected in the official APKs.
 // Unknown releases require device-local consent and the normal runtime guards.
-const androidAdapterVersions = new Set(['1.13.8', '1.14.4', '1.15.0', '1.15.1']);
+const androidAdapterVersions = new Set(['1.13.8', '1.14.4', '1.15.0', '1.15.1', '1.16.2']);
+// Since Android 1.16.2 (and on desktop), the root resource URL has a
+// changing cache buster. Only discard a numeric suffix, keeping the encoded path.
+// Electron changes the app:// host on every process launch. Use the vault ID
+// for all desktop preferences, including normal runs on unsupported versions.
+export const vaultStorageRoot=(uri:string,desktopId?:unknown):string=>
+  typeof desktopId==='string'&&desktopId.length>0?'desktop:'+desktopId:uri.replace(/\?\d+$/,'');
+export const desktopPreloadSupported=(api:string):boolean=>api==='1.16.2';
 const version=(api:unknown):api is string=>typeof api==='string'&&/^\d+\.\d+\.\d+$/.test(api);
 export const verifiedAndroidVersion = (api:string):boolean => androidAdapterVersions.has(api);
 export const supportsAndroidAdapter = (api:string,allowUnverified=false):boolean => verifiedAndroidVersion(api)||(allowUnverified&&version(api));
@@ -22,7 +29,9 @@ export class CompatibilityControl {
   get allowed():boolean{return supportsAndroidAdapter(this.api,this.preferences.automatic||this.preferences.acceptedApi===this.api);}
   get policy():'verified'|'automatic'|'accepted'|'blocked'{return verifiedAndroidVersion(this.api)?'verified':this.allowed?(this.automatic?'automatic':'accepted'):'blocked';}
   shouldPrompt(android:boolean,optimizing:boolean):boolean{return android&&optimizing&&version(this.api)&&!this.allowed&&this.preferences.promptedApi!==this.api;}
-  private save(change:Partial<Preferences>):void{if(!this.storage)throw Error('Consent storage unavailable');const next={...this.preferences,...change};this.storage.setItem(this.key,JSON.stringify(next));this.preferences=next;}
+  private save(change:Partial<Preferences>):void{if(!this.storage)throw Error('Consent storage unavailable');const next={...this.preferences,...change};const json=JSON.stringify(next);this.storage.setItem(this.key,json);
+    if(this.storage.getItem(this.key)!==json)throw Error('Consent was not saved');
+    this.preferences=next;}
   setAutomatic(automatic:boolean):void{this.save({automatic,...(!automatic?{acceptedApi:''}:{})});}
   prompted():void{this.save({promptedApi:this.api});}
   accept():void{this.save({acceptedApi:this.api,promptedApi:this.api});}

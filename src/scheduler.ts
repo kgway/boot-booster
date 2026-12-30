@@ -53,6 +53,9 @@ export class IdleScheduler {
       this.quietUntil=Math.max(this.quietUntil,this.now()+240);
       await this.idle(0,deadline);
     }
+    // A tap at the deadline may precede the native open by a few frames.
+    // Leave one bounded handoff window even when the picker closes late.
+    if(!this.draining&&this.lastActivity<=deadline&&this.now()-this.lastActivity<240)await this.idle(240,this.now()+240);
   }
   inputGrace(ms:number):Promise<void>{return this.idle(0,this.now()+ms);}
   /** Small scan batches share a 4 ms budget. Check every boundary so input

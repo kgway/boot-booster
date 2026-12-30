@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {compareStartups,comparisonText,inventoryStatus,inventorySaving,startupApplication} from '../src/feedback';import type {StartupRun} from '../src/benchmark';
+import {seconds,compareStartups,comparisonText,inventoryStatus,inventorySaving,startupApplication} from '../src/feedback';import type {StartupRun} from '../src/benchmark';
 function run(mode:'optimized'|'measurement-only',ms:number):StartupRun{return {id:mode+ms,startedAt:'2026-10-12T00:00:00Z',kind:'startup',status:'complete',environment:{bootBooster:'1.11.0',api:'1.14.4',model:'Lab'},condition:{enabled:true,mode},configuration:{settingsLoaded:true,fastMode:'always',scope:{all:true,folderCount:0},startup:{workspace:true,pluginFiles:true,fastTabs:false}},bootBoosterOnloadMs:10,recorderSetupMs:0,milestones:{pluginStartedMs:500,layoutReadyMs:ms,uiReadyMs:ms,metadataResolvedMs:ms+100,verificationMs:null,pluginsSettledMs:ms,settledMs:ms+2000},phases:{},plugins:{example:{version:'1',beforeRecorder:false,loads:[]}},counts:{files:10000,tabs:40,deferredTabs:39},fastStart:mode==='optimized'?{phase:'verified',seeded:10000}:null,startup:null,interaction:{firstMs:null,events:0,hidden:false},unavailable:[]};}
 
 test('history application uses observed work rather than the requested mode',()=>{
@@ -64,4 +64,25 @@ test('UI comparison uses frozen startup conditions even when background recordin
  assert.equal(compareStartups([normal,fast])?.savedMs,5000);
  fast.uiReadyState!.interacted=true;assert.equal(compareStartups([normal,fast]),null);fast.uiReadyState!.interacted=false;fast.uiReadyState!.hidden=true;assert.equal(compareStartups([normal,fast]),null);
  fast.uiReadyState!.hidden=false;fast.milestones.uiReadyMs=null;assert.equal(compareStartups([normal,fast]),null);
+});
+test('Windows history requires an observed metadata preload',()=>{
+ const r=run('optimized',500);r.fastStart=null;r.configuration.compatibility={android:false,desktopPreload:true};
+ assert.equal(startupApplication(r).state,'none');r.startup={metadataPreloadStarted:true};
+ assert.equal(startupApplication(r).state,'applied');r.condition.mode='measurement-only';
+ assert.equal(startupApplication(r).state,'none');
+});
+
+test('unapplied launches keep their reason and never show an older speedup',()=>{
+ for(const android of [true,false]){
+  const normal=run('measurement-only',4000),fast=run('optimized',2000),skipped=run('optimized',3500);
+  skipped.fastStart=null;skipped.configuration.compatibility={android,allowed:false};
+  assert.equal(startupApplication(skipped).state,'none');
+  assert.equal(compareStartups([normal,fast,skipped]),null);
+  assert.equal(compareStartups([normal,skipped,fast])?.optimizedCount,1);
+  skipped.configuration.compatibility={android,allowed:true,desktopPreload:!android};
+  skipped.startup={preloadAlreadyRunning:true};skipped.status='in-progress';skipped.observation={checkpoint:'periodic',atMs:3600};
+  assert.equal(startupApplication(skipped).state,'none');
+  skipped.configuration.settingsLoaded=false;assert.match(startupApplication(skipped).detail,/設定/);
+ }
+ assert.equal(seconds(12.3),'12.3 ms');
 });

@@ -20,3 +20,10 @@
   color: var(--text-muted);
   pointer-events: none;
 }
+
+.boot-booster-opening-title {
+  margin-inline-start: var(--size-4-2);
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  pointer-events: none;
+}

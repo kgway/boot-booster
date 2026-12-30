@@ -55,3 +55,14 @@ test('foreground operation tokens survive overlapping holds and expire after the
  assert.ok(token);assert.equal(s.foregroundToken('a.md'),token);assert.notEqual(s.foregroundToken('b.md'),token);a();assert.equal(s.foregroundToken('a.md'),token);b();assert.equal(s.foregroundToken('a.md'),undefined);other();
  const next=s.beginForeground('a.md');assert.notEqual(s.foregroundToken('a.md'),token);next();
 });
+
+test('a last-second tap can claim the foreground before the Android watcher starts',async()=>{
+ let time=0,release:(()=>void)|undefined;
+ const s=new IdleScheduler(()=>true,()=>time,async ms=>{
+  time+=ms;
+  if(time>=4920&&time<5000)s.activity(1800);
+  if(time>=5120&&!release)release=s.beginForeground('tab.md');
+  if(time>=5600)release?.();
+ });
+ await s.beforeWatch(()=>true);assert.ok(time>=5600&&time<5750);
+});

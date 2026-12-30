@@ -7,15 +7,16 @@ import { apiVersion } from 'obsidian';
 import { protectDiscoveredNotes,templaterOwner } from './discovery-guard';
 import { WorkspaceOptimizer } from './startup';
 import {fastTabs} from './fast-tabs';
-import {CompatibilityControl} from './compatibility';
+import {CompatibilityControl,vaultStorageRoot,desktopPreloadSupported} from './compatibility';
 import {CompatibilityPrompt} from './compatibility-prompt';
 import {BenchmarkStore,StartupRecorder,MeasurePreferences,measureDefaults,HISTORY_LIMIT} from './benchmark';
 import {MeasurementView} from './measurement-view';
+import {trackMarkdownReads} from './read-priority';
 import {protectForeground} from './foreground';
 import {startMetadataPreload} from './metadata-preload';
 import {PluginFiles} from './plugin-files';
 import {promoteBooster} from './early-order';
-import {inventoryStatus,inventorySaving,compareStartups,comparisonText,seconds} from './feedback';
+import {startupApplication,inventoryStatus,inventorySaving,compareStartups,comparisonText,seconds} from './feedback';
 import {guardViewState,defersInitialView,deferredStatus} from './view-guard';
 import {Localizer,LanguageChoice,Translator} from './i18n';
 import {record,isMethod,parseJSON,callMethod} from './runtime';
@@ -33,16 +34,20 @@ export default class BootBooster extends Plugin {
   private pluginFiles:PluginFiles|null=null;private earlyOrder='inactive';
   private settingsLoaded=true;private appliedConfiguration='';private scopeIdentity='';
   compatibility=new CompatibilityControl(apiVersion);private appliedCompatibility=this.compatibility.snapshot();
-  private metadataPreloadStarted=false;
+  private metadataPreloadStarted=false;private preloadAlreadyRunning=false;private enabledAfterStartup=false;
+  private readonly desktop=Platform.isDesktopApp&&Platform.isWin&&desktopPreloadSupported(apiVersion);
   private settingsTab:BoosterSettings|undefined;
   localization=new Localizer('en');
   readonly text:Translator=(key,values)=>this.localization.text(key,values);
   private languageCommands:{command:{name:string};key:'statusCommand'|'historyCommand'}[]=[];
   async onload():Promise<void>{
-    const root=this.app.vault.adapter.getResourcePath('');
+    this.enabledAfterStartup=this.app.workspace.layoutReady;
+    const root=vaultStorageRoot(this.app.vault.adapter.getResourcePath(''),Platform.isDesktopApp?record(this.app).appId:undefined);
     this.localization=new Localizer(getLanguage(),window.localStorage,root);
     this.compatibility=new CompatibilityControl(apiVersion,window.localStorage,root);
-    this.appliedCompatibility=this.compatibility.snapshot();
+    this.appliedCompatibility=Platform.isAndroidApp?this.compatibility.snapshot():{
+      api:apiVersion,verified:this.desktop,allowed:this.desktop,policy:this.desktop?'verified':'blocked'
+    };
     try{this.measurementStore=new BenchmarkStore(window.localStorage,root);this.measurementPreferences=this.measurementStore.preferences();}catch{/* Recording is optional. */}
     this.measurementOnly=this.measurementPreferences.mode==='measurement-only';
     if(this.measurementStore&&this.measurementPreferences.enabled&&!this.app.workspace.layoutReady){
@@ -66,8 +71,8 @@ export default class BootBooster extends Plugin {
     this.settingsLoaded=loaded;
     if(this.stopped)return;
     const compatible=this.appliedCompatibility.allowed,allowUnverified=compatible&&!this.appliedCompatibility.verified;
-    if(loaded&&!this.measurementOnly&&Platform.isAndroidApp&&compatible){
-      if(this.settings.startup.pluginFiles!==false){
+    if(loaded&&!this.measurementOnly&&compatible&&(Platform.isAndroidApp||this.desktop)){
+      if(Platform.isAndroidApp&&this.settings.startup.pluginFiles!==false){
         const key=`boot-booster:plugin-file-sizes:v1:${root}`;
         this.pluginFiles=new PluginFiles({api:apiVersion,allowUnverified,adapter:this.app.vault.adapter,configDir:this.app.vault.configDir,manifests:record(record(this.app).plugins).manifests,
           load:()=>parseJSON(window.localStorage.getItem(key)||'null'),save:sizes=>window.localStorage.setItem(key,JSON.stringify(sizes))});
@@ -83,8 +88,10 @@ export default class BootBooster extends Plugin {
         },0);this.timers.add(timer);
       });
     }
-    if(loaded&&!this.measurementOnly&&Platform.isAndroidApp&&!this.app.workspace.layoutReady){
-      this.metadataPreloadStarted=startMetadataPreload(this.app.metadataCache,apiVersion,allowUnverified);
+    if(loaded&&!this.measurementOnly&&!this.app.workspace.layoutReady&&
+      compatible&&(Platform.isAndroidApp||this.desktop)){
+      this.preloadAlreadyRunning=!!record(this.app.metadataCache).preloadPromise;
+      if(!this.preloadAlreadyRunning)this.metadataPreloadStarted=startMetadataPreload(this.app.metadataCache,apiVersion,allowUnverified,this.desktop);
     }
     this.preferenceKey=`boot-booster:fast-enabled:${root}`;
     try{const value=window.localStorage.getItem(this.preferenceKey);this.fastMode=value==='off'||value==='false'?'off':value==='always'||value==='true'?'always':'auto';}catch{this.fastMode='off';}
@@ -92,11 +99,18 @@ export default class BootBooster extends Plugin {
     try{const key=`boot-booster:comparison-scope:v1:${root}:${scopeKey(this.settings.scope)}`;
       this.scopeIdentity=window.localStorage.getItem(key)||`${Date.now()}-${Math.random().toString(36).slice(2)}`;window.localStorage.setItem(key,this.scopeIdentity);
     }catch{this.scopeIdentity='';/* Selected-folder comparisons require a stable identity. */}
+    const reads=loaded&&!this.measurementOnly&&compatible&&(this.desktop||Platform.isAndroidApp)
+      ?trackMarkdownReads(this.app.vault,apiVersion==='1.16.2',()=>this.text('openingNote')):null;
     let templateGuard:ReturnType<typeof protectDiscoveredNotes>=null;
     const protect=()=>{const owner=templaterOwner(this.app);if(owner&&owner!==templateGuard?.owner){templateGuard?.dispose();templateGuard=protectDiscoveredNotes(this.app,p=>this.fastStart?.recognizing===p);}};
     // A draining inventory still discovers existing files after plugin unload.
     // Retain template protection until those read-only discoveries have ended.
-    this.register(()=>{void (this.fastStart?.dispose()??Promise.resolve()).then(()=>templateGuard?.dispose());});
+    this.register(()=>{
+      // FastStart wraps the native reads. Remove its safety guards first.
+      const draining=this.fastStart?.dispose();
+      if(draining)void draining.then(()=>{templateGuard?.dispose();reads?.dispose();});
+      else reads?.dispose();
+    });
     if(!this.measurementOnly&&Platform.isAndroidApp&&loaded&&this.fastMode!=='off'){
       const scope=this.settings.scope;const key=`boot-booster:snapshot:v2:${root}:${scopeKey(scope)}`;
       this.fastStart=new FastStart({api:apiVersion,allowUnverified,adapter:this.app.vault.adapter,scope,mode:this.fastMode,scheduler:this.scheduler,text:this.text,
@@ -114,12 +128,12 @@ export default class BootBooster extends Plugin {
       const app=record(this.app);
       if(this.settings.startup.fastTabs===true&&typeof app.appId==='string')this.register(fastTabs(app.mobileTabSwitcher,record(window).Capacitor,app.workspace,app.appId,apiVersion,()=>!this.stopped&&this.settings.startup.fastTabs===true,()=>this.skippedPreviews++,allowUnverified));
     }
-    if(this.fastStart&&this.fastStart.phase!=='unsupported')this.installActivityHooks();
+    if(reads)this.installActivityHooks(reads.track);
     this.measurement?.observeActions(WorkspaceLeaf.prototype,record(this.app).mobileTabSwitcher);
     this.languageCommands=[{command:this.addCommand({id:'diagnostics',name:this.text('statusCommand'),callback:()=>this.openSettings()}),key:'statusCommand'},
       {command:this.addCommand({id:'startup-measurements',name:this.text('historyCommand'),callback:()=>this.openMeasurements()}),key:'historyCommand'}];
     this.settingsTab=new BoosterSettings(this.app,this);this.addSettingTab(this.settingsTab);
-    this.measurement?.configure({settingsLoaded:loaded,optimizationEnabled:!this.measurementOnly,compatibility:{...this.appliedCompatibility,android:Platform.isAndroidApp},fastMode:this.fastMode,scope:{all:this.settings.scope.all,folderCount:this.settings.scope.folders.length,identity:this.scopeIdentity||undefined},startup:{...this.settings.startup,pluginFiles:this.settings.startup.pluginFiles!==false,fastTabs:this.settings.startup.fastTabs===true,plugins:'native',first:!this.measurementOnly&&this.earlyOrder!=='inactive'}},()=>this.diagnosticReport());
+    this.measurement?.configure({settingsLoaded:loaded,optimizationEnabled:!this.measurementOnly,compatibility:{...this.appliedCompatibility,android:Platform.isAndroidApp,desktopPreload:this.desktop},fastMode:this.fastMode,scope:{all:this.settings.scope.all,folderCount:this.settings.scope.folders.length,identity:this.scopeIdentity||undefined},startup:{...this.settings.startup,pluginFiles:this.settings.startup.pluginFiles!==false,fastTabs:this.settings.startup.fastTabs===true,plugins:'native',first:!this.measurementOnly&&this.earlyOrder!=='inactive'}},()=>this.diagnosticReport());
     this.measurement?.onloadFinished();
     if(loaded&&this.compatibility.shouldPrompt(Platform.isAndroidApp,!this.measurementOnly&&(this.fastMode!=='off'||this.settings.startup.workspace||this.settings.startup.pluginFiles!==false||this.settings.startup.fastTabs===true))){
       this.app.workspace.onLayoutReady(()=>{
@@ -130,27 +144,32 @@ export default class BootBooster extends Plugin {
       });
     }
   }
-  private installActivityHooks():void {
+  private installActivityHooks(reading:ReturnType<typeof trackMarkdownReads>['track']):void {
+    const inventoryHooks=!!this.fastStart&&this.fastStart.phase!=='unsupported';
     const active=()=>{const file=this.app.workspace.getActiveFile();if(file)this.scheduler.prioritize(file.path);else this.scheduler.activity();};
     const originalOpen=record(WorkspaceLeaf.prototype).openFile,originalState=record(WorkspaceLeaf.prototype).setViewState;
     const scheduler=this.scheduler;
     const scanning=()=>!this.stopped&&(this.fastStart?.phase==='provisional'||this.fastStart?.phase==='reconciling');
-    this.register(protectForeground(record(this.app).mobileTabSwitcher,'show',scheduler,scanning,{coalesce:true}));
-    // Native creation checks existence before reaching the adapter's write.
-    for(const name of ['create','createBinary','createFolder'])this.register(protectForeground(this.app.vault,name,scheduler,scanning));
-    if(isMethod(originalOpen)&&isMethod(originalState)){
-    const open=async(receiver:WorkspaceLeaf,file:TFile,args:unknown[])=>{
-      if(record(receiver).app!==this.app||!scanning())return originalOpen.apply(receiver,[file,...args]);
-      const release=scheduler.beginForeground(file.path);
-      try{return await originalOpen.apply(receiver,[file,...args]);}finally{release();}
-    };
-    const status=deferredStatus(()=>this.text('openingNote'));this.register(status.dispose);
-    const state=guardViewState(originalState,{owns:leaf=>leaf.app===this.app,scanning,scheduler,opening:status.show,deferOnly:(leaf,state)=>defersInitialView(leaf,state,apiVersion,this.appliedCompatibility.allowed&&!this.appliedCompatibility.verified),
-      ensure:path=>this.fastStart!.ensurePath(path)});
-    const undo=patchMethods([{host:WorkspaceLeaf.prototype,name:'openFile',replacement:function(this:WorkspaceLeaf,file:TFile,...args:unknown[]){return open(this,file,args);}},
-      {host:WorkspaceLeaf.prototype,name:'setViewState',replacement:state}]);
-    if(undo)this.register(undo);
+    if(inventoryHooks){
+      this.register(protectForeground(record(this.app).mobileTabSwitcher,'show',scheduler,scanning,{coalesce:true}));
+      // Native creation checks existence before reaching the adapter's write.
+      for(const name of ['create','createBinary','createFolder'])this.register(protectForeground(this.app.vault,name,scheduler,scanning));
     }
+    if(isMethod(originalOpen)&&isMethod(originalState)){
+      const open=async(receiver:WorkspaceLeaf,file:TFile,args:unknown[])=>{
+        if(record(receiver).app!==this.app||!scanning())return originalOpen.apply(receiver,[file,...args]);
+        const release=scheduler.beginForeground(file.path);
+        try{return await originalOpen.apply(receiver,[file,...args]);}finally{release();}
+      };
+      const status=deferredStatus(()=>this.text('openingNote'));this.register(status.dispose);
+      const state=guardViewState(originalState,{owns:leaf=>!this.stopped&&leaf.app===this.app&&(inventoryHooks||this.app.workspace.layoutReady),scanning,scheduler,reading,opening:status.show,deferOnly:(leaf,state)=>defersInitialView(leaf,state,apiVersion,this.appliedCompatibility.allowed&&!this.appliedCompatibility.verified),
+        ensure:path=>this.fastStart!.ensurePath(path)});
+      const patches:Parameters<typeof patchMethods>[0]=[{host:WorkspaceLeaf.prototype,name:'setViewState',replacement:state}];
+      if(inventoryHooks)patches.push({host:WorkspaceLeaf.prototype,name:'openFile',replacement:function(this:WorkspaceLeaf,file:TFile,...args:unknown[]){return open(this,file,args);}});
+      const undo=patchMethods(patches);
+      if(undo)this.register(undo);
+    }
+    if(!inventoryHooks)return;
     const changed=()=>this.fastStart?.contentChanged();
     this.registerEvent(this.app.vault.on('create',changed));this.registerEvent(this.app.vault.on('modify',changed));
     this.registerEvent(this.app.vault.on('delete',changed));this.registerEvent(this.app.vault.on('rename',changed));
@@ -180,13 +199,23 @@ export default class BootBooster extends Plugin {
     const mode=this.measurementOnly?'measurement-only':'optimized';
     const status=inventoryStatus(this.fastStart,this.scheduler.waitingFor,mode,Platform.isAndroidApp&&this.appliedCompatibility.allowed,this.text);
     if(Platform.isAndroidApp&&!this.measurementOnly&&!this.appliedCompatibility.allowed)status.detail=this.text('unsupportedApi',{api:apiVersion});
+    if(this.desktop&&!this.measurementOnly){
+      status.title=this.text(this.metadataPreloadStarted?'desktopApplied':'normalStartup');
+      status.detail=this.text(this.enabledAfterStartup?'pending':this.metadataPreloadStarted?'desktopHelp':this.preloadAlreadyRunning?'preloadAlreadyRunning':'preloadUnavailable');
+    }
     if(!this.settingsLoaded){status.title=this.text('settingsFallback');status.detail=this.text('settingsFallbackHelp');status.next=this.text('settingsRecovery');}
     const current=this.measurement?.run,history=this.measurementStore?.runs(current)??[];
-    const latest=current??history[history.length-1];
+    const latest=history[history.length-1];
+    if(current&&current===latest&&!this.measurementOnly&&this.settingsLoaded){
+      const application=startupApplication(current,this.text);
+      if(application.state==='none'&&!status.detail)status.detail=application.detail;
+      if(this.desktop&&application.state==='failed'){status.title=application.label;status.detail=application.detail;}
+    }
+    if(this.measurement?.saveFailed&&current===latest)status.work=this.text('recordSaveFailed');
     const pending=this.appliedConfiguration!==this.nextConfiguration();
     return {...status,pending,next:pending?this.text('pending'):status.next,inventory:inventorySaving(this.fastStart,this.text),
-      startup:latest?.milestones.uiReadyMs!=null?this.text(current?'currentTime':'lastTime',{time:seconds(latest.milestones.uiReadyMs,this.text)}):'',
-      comparison:comparisonText(compareStartups(history,latest),this.text)};
+      startup:latest?.milestones.uiReadyMs!=null?this.text(latest===current?'currentTime':'lastTime',{time:seconds(latest.milestones.uiReadyMs,this.text)}):'',
+      comparison:current&&latest===current?comparisonText(compareStartups(history,current),this.text):''};
   }
   async setScope(scope:Scope):Promise<void>{
     const normalized={all:scope.all,folders:normalizeScope({all:false,folders:scope.folders},this.app.vault.configDir).folders};
@@ -197,7 +226,7 @@ export default class BootBooster extends Plugin {
     this.saves=this.saves.then(async()=>{const next:Settings={...this.settings,startup:{...this.settings.startup,...change}};await this.saveData(next);this.settings=next;}).catch(()=>{new Notice(this.text('settingsSaveFailed'));});await this.saves;
   }
   diagnosticReport():object{return {version:this.manifest.version,api:apiVersion,compatibility:this.appliedCompatibility,mode:this.fastMode,measurementMode:this.measurementOnly?'measurement-only':'optimized',recordingStatus:this.measurement?.run.status??'off',scope:this.settings.scope,
-    startup:this.startup?{...this.startup.diagnostics(),metadataPreloadStarted:this.metadataPreloadStarted,first:this.earlyOrder,pluginFiles:this.pluginFiles?.timing??null,tabSnapshotsSkipped:this.skippedPreviews}:null,startupSettings:this.settings.startup,
+    startup:this.startup?{...this.startup.diagnostics(),metadataPreloadStarted:this.metadataPreloadStarted,preloadAlreadyRunning:this.preloadAlreadyRunning,first:this.earlyOrder,pluginFiles:this.pluginFiles?.timing??null,tabSnapshotsSkipped:this.skippedPreviews}:null,startupSettings:this.settings.startup,
     fastStart:this.fastStart?{phase:this.fastStart.phase,reason:this.fastStart.reason,startupCalls:this.fastStart.startupCalls,cacheState:this.fastStart.cacheState,seeded:this.fastStart.seeded,scanned:this.fastStart.scanned,provisionalAtMs:this.fastStart.provisionalAtMs,verifiedAtMs:this.fastStart.verifiedAtMs,idleWaits:this.scheduler.waits,pointStats:this.fastStart.pointStats,startupPointStats:this.fastStart.startupPointStats,foregroundStatReuses:this.fastStart.foregroundStatReuses,pointStatMs:this.fastStart.pointStatMs,pointQueueWaitMs:this.fastStart.pointQueueWaitMs,cacheLoadMs:this.fastStart.cacheLoadMs,seedMs:this.fastStart.seedMs,inventoryMs:this.fastStart.inventoryMs,normalInventoryMs:this.fastStart.normalInventoryMs,progress:{...this.fastStart.progress,waitingFor:this.scheduler.waitingFor},background:this.fastStart.background,scheduler:this.scheduler.timing}:null};}
 }
 class BoosterSettings extends PluginSettingTab {
@@ -251,19 +280,22 @@ class BoosterSettings extends PluginSettingTab {
     const history=row('history','historyHelp',setting=>{
       this.recordsEl=setting.settingEl;setting.setClass('boot-booster-record-section');
       const store=this.booster.measurementStore;if(!store)return;
-      const records=new MeasurementView(setting.settingEl,store,()=>this.booster.measurement?.run,t,this.booster.localization.language,setting);
+      const records=new MeasurementView(setting.settingEl,store,()=>this.booster.measurement?.run,t,this.booster.localization.language,setting,Platform.isDesktopApp);
       return this.poll(()=>records.render());
     });
     const recording=row('recording',undefined,setting=>{
       setting.addToggle(v=>v.setValue(this.booster.measurementPreferences.enabled).setDisabled(this.booster.measurementPreferences.mode==='measurement-only').onChange(value=>this.booster.setMeasurementPreferences({enabled:value})));
     });recording.desc=t('recordingHelp',{count:HISTORY_LIMIT});
-    return [status,{type:'group',heading:t('optimization'),items:[
+    const android:SettingRow[]=Platform.isAndroidApp?[
       row('inventorySetting','inventoryHelp',setting=>{setting.addDropdown(d=>d.addOptions({auto:t('auto'),always:t('always'),off:t('off')}).setValue(this.booster.fastMode).onChange(v=>this.booster.setFastMode(v as 'auto'|'always'|'off')));}),
       scope,addFolder,
       row('tabs','tabsHelp',setting=>{setting.addToggle(v=>v.setValue(this.booster.settings.startup.workspace).onChange(value=>this.booster.setStartup({workspace:value})));}),
       row('plugins','pluginsHelp',setting=>{setting.addToggle(v=>v.setValue(this.booster.settings.startup.pluginFiles!==false).onChange(value=>this.booster.setStartup({pluginFiles:value})));}),
       row('previews','previewsHelp',setting=>{setting.addToggle(v=>v.setValue(this.booster.settings.startup.fastTabs===true).onChange(value=>this.booster.setStartup({fastTabs:value})));}),
       row('allowUnverified','allowUnverifiedHelp',setting=>{setting.addToggle(v=>v.setValue(this.booster.compatibility.automatic).onChange(value=>this.booster.setCompatibilityAutomatic(value)));}),
+    ]:[];
+    return [status,{type:'group',heading:Platform.isAndroidApp?t('optimization'):undefined,items:[
+      ...android,
       row('language',undefined,setting=>{setting.addDropdown(d=>d.addOptions({ja:'日本語',en:'English'}).setValue(this.booster.localization.choice).onChange(value=>{this.booster.setLanguage(value as LanguageChoice);this.redisplay();}));})
     ]},{type:'group',heading:t('timingHeading'),items:[
       row('startupMode','modeHelp',setting=>{setting.addDropdown(d=>d.addOptions({optimized:t('optimized'),'measurement-only':t('normalMeasure')}).setValue(this.booster.measurementPreferences.mode).onChange(v=>{this.booster.setMeasurementPreferences({mode:v as MeasurePreferences['mode'],...(v==='measurement-only'?{enabled:true}:{})});this.redisplay();}));}),

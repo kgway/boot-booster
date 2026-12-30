@@ -153,3 +153,13 @@ test('failed deletion leaves the current record visible and allows later saving'
  const run=fixture().recorder.run;store.save(run);assert.throws(()=>store.clear(run),/blocked/);
  assert.equal(store.runs(run).length,1);store.save({...run,status:'complete'});assert.equal(store.history()[0].status,'complete');
 });
+
+test('unapplied Android and PC runs survive later launches in history and JSON',()=>{
+ for(const android of [true,false]){
+  const f=fixture();f.install();f.recorder.configure({compatibility:{android,allowed:false}},()=>({}));
+  f.ready();f.show();f.advance(0);assert.equal(f.store.history().length,1);
+  f.recorder.dispose();const next=new BenchmarkStore({getItem:k=>f.data.get(k)??null,setItem:(k,v)=>f.data.set(k,v),removeItem:k=>f.data.delete(k)},'SECRET-ROOT');
+  next.save({...f.recorder.run,id:'new',configuration:{compatibility:{android,allowed:true}},startup:{metadataPreloadStarted:true}});
+  assert.deepEqual(JSON.parse(next.export()).runs.map((r:any)=>r.configuration.compatibility.allowed),[false,true]);
+ }
+});

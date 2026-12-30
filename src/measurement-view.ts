@@ -9,7 +9,7 @@ export class MeasurementView {
   private records:HTMLElement;private more:HTMLAnchorElement;private expanded=false;
   private box:HTMLTextAreaElement;private json:HTMLDetailsElement;private rendered='';
   private dateFormat:Intl.DateTimeFormat;
-  constructor(el:HTMLElement,private store:BenchmarkStore,private current:()=>StartupRun|undefined,private t:Translator=japanese,private language:Language='ja',existing?:Setting){
+  constructor(el:HTMLElement,private store:BenchmarkStore,private current:()=>StartupRun|undefined,private t:Translator=japanese,private language:Language='ja',existing?:Setting,private desktop=false){
     this.dateFormat=new Intl.DateTimeFormat(language==='ja'?'ja-JP':'en-US',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
     const item=(existing??new Setting(el)).setName(t('history')).setDesc(t('historyHelp')).setClass('boot-booster-history');
     this.records=item.infoEl.createDiv({cls:'boot-booster-records',attr:{role:'region','aria-label':t('historyRegion'),tabindex:'0'}});
@@ -33,21 +33,37 @@ export class MeasurementView {
   render(force=false):void{
     const current=this.current(),runs=this.store.runs(current).reverse(),t=this.t;
     const applications=runs.map(run=>startupApplication(run,t));
-    const rows=runs.map(run=>[dateTime(run.startedAt,this.dateFormat),
-      startupApplication(run,t).label,ms(run.milestones.uiReadyMs,t),phase(run,'readingFiles',t),phase(run,'loadingMetadata',t),phase(run,'workspaceLayout',t),ms(run.milestones.verificationMs,t),recordStatus(run,t)]);
+    const rows=runs.map((run,i)=>[dateTime(run.startedAt,this.dateFormat),
+      applications[i].label,ms(run.milestones.uiReadyMs,t),phase(run,'readingFiles',t),phase(run,'loadingMetadata',t),phase(run,'workspaceLayout',t),this.desktop?phase(run,'metadataPreload',t):ms(run.milestones.verificationMs,t),recordStatus(run,t)]);
     // Detailed plugin telemetry can change without affecting any table cells.
     const signature=JSON.stringify([this.expanded,rows,applications]);
     if(this.json.open&&document.activeElement!==this.box)this.box.value=this.store.export(current);
-    if(!force&&(signature===this.rendered||this.records.contains(document.activeElement)||this.records.contains(window.getSelection()?.anchorNode??null)))return;
+    const selection=window.getSelection();
+    if(!force&&(signature===this.rendered||this.records.contains(document.activeElement)||
+      (selection&&!selection.isCollapsed&&this.records.contains(selection.anchorNode))))return;
     this.rendered=signature;
     this.more.hidden=runs.length<=RECENT_LIMIT;this.more.setText(t(this.expanded?'showLess':'showAll',{count:runs.length}));
     this.more.setAttribute('aria-expanded',String(this.expanded));
     const left=this.records.scrollLeft;this.records.empty();this.records.hidden=!runs.length;if(!runs.length)return;
     const table=this.records.createEl('table',{cls:'boot-booster-measurements'}),head=table.createEl('thead').createEl('tr');
-    const headers:[MessageKey,MessageKey][]=[['date','dateHelp'],['mode','modeTip'],['ui','uiTip'],['list','listTip'],['index','indexTip'],['restore','restoreTip'],['verification','verificationTip'],['record','recordTip']];
+    const headers:[MessageKey,MessageKey][]=[['date','dateHelp'],['mode','modeTip'],['ui','uiTip'],['list','listTip'],['index','indexTip'],['restore','restoreTip'],this.desktop?['preload','preloadTip']:['verification','verificationTip'],['record','recordTip']];
     for(const [name,title] of headers)head.createEl('th',{text:t(name),attr:{scope:'col',title:t(title)}});
     const body=table.createEl('tbody');
-    rows.forEach((cells,index)=>{const row=body.createEl('tr');row.hidden=!this.expanded&&index>=RECENT_LIMIT;cells.forEach((text,column)=>row.createEl('td',{text,...(column===1?{attr:{title:applications[index].detail}}:{})}));});
+    rows.forEach((cells,index)=>{
+      const row=body.createEl('tr'),application=applications[index];
+      row.hidden=!this.expanded&&index>=RECENT_LIMIT;
+      cells.forEach((text,column)=>{
+        const cell=row.createEl('td');
+        if(column!==1){cell.setText(text);return;}
+        cell.setAttribute('title',application.detail);
+        if(application.state==='none'&&runs[index].condition.mode==='optimized'&&runs[index].configuration.optimizationEnabled!==false){
+          const button=cell.createEl('a',{text,attr:{href:'#',role:'button'}});
+          const explain=()=>new Notice(application.detail);
+          button.addEventListener('click',event=>{event.preventDefault();explain();button.blur();});
+          button.addEventListener('keydown',event=>{if(event.key===' '){event.preventDefault();explain();button.blur();}});
+        }else cell.setText(text);
+      });
+    });
     this.records.scrollLeft=left;
   }
 }

@@ -4,18 +4,30 @@ import type {IdleScheduler} from './scheduler';
 import {record} from './runtime';
 
 import {japanese,Translator} from './i18n';
-export const seconds=(ms:number,t:Translator=japanese):string=>t('seconds',{value:(ms/1000).toFixed(1)});
+export const seconds=(ms:number,t:Translator=japanese):string=>ms<100?t('milliseconds',{value:Math.round(ms*10)/10}):t('seconds',{value:(ms/1000).toFixed(1)});
 const finite=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
 export function startupApplication(run:StartupRun,t:Translator=japanese):{state:'applied'|'partial'|'none'|'pending'|'unknown'|'failed';label:string;detail:string}{
   const c=record(run.configuration),compatibility=record(c.compatibility),fast=record(run.fastStart),startup=record(run.startup);
   const result=(state:'applied'|'partial'|'none'|'pending'|'unknown'|'failed',key:Parameters<Translator>[0],reason:Parameters<Translator>[0])=>({state,label:t(key),detail:t(reason)});
   if(run.condition.mode==='measurement-only'||c.optimizationEnabled===false)return result('none','normal','normalStartup');
+  if(c.settingsLoaded===false)return result('none','notApplied','settingsFallbackHelp');
+  if(compatibility.allowed===false)return result('none','notApplied','notAppliedVersion');
+  if(run.status==='in-progress'&&!run.observation&&!run.startup&&!run.fastStart)return result('pending','inProgress','applicationPending');
+  if(compatibility.desktopPreload===true){
+    if(run.phases.metadataPreload?.some(span=>!span.ok))return result('failed','applicationFailed','preloadUnavailable');
+    return startup.metadataPreloadStarted===true?result('applied','applied','desktopApplied'):
+      result('none','notApplied',startup.preloadAlreadyRunning===true?'preloadAlreadyRunning':'preloadUnavailable');
+  }
   if(fast.phase==='failed')return result('failed','applicationFailed','failedHelp');
   if(typeof fast.seeded==='number'&&fast.seeded>0&&['provisional','reconciling','verified'].includes(String(fast.phase)))return result('applied','applied','appliedHelp');
   const files=record(startup.pluginFiles);
   if((typeof startup.hintedWorkspaceViews==='number'&&startup.hintedWorkspaceViews>0)||(typeof files.streamReads==='number'&&files.streamReads>0)||startup.metadataPreloadStarted===true)return result('partial','partlyApplied','partlyAppliedHelp');
-  if(compatibility.android===false||compatibility.allowed===false)return result('none','notApplied','notAppliedVersion');
-  if(run.status==='in-progress'&&fast.phase!=='unsupported'&&fast.phase!=='normal')return result('pending','inProgress','applicationPending');
+  if(compatibility.android===false)return result('none','notApplied','notAppliedVersion');
+  if(c.fastMode==='off')return result('none','notApplied','inventoryOff');
+  if(record(c.scope).all===false&&record(c.scope).folderCount===0)return result('none','notApplied','emptyScope');
+  if(fast.phase==='normal'&&['missing','invalid','unavailable'].includes(String(fast.cacheState)))return result('none','notApplied','inventoryFirst');
+  if(fast.phase==='normal'&&c.fastMode==='auto'&&fast.cacheState==='loaded')return result('none','notApplied','autoNormal');
+  if(run.status==='in-progress'&&run.milestones.uiReadyMs===null&&fast.phase!=='unsupported'&&fast.phase!=='normal')return result('pending','inProgress','applicationPending');
   if(fast.phase==='normal'||fast.phase==='unsupported'||compatibility.allowed===true)return result('none','notApplied','notAppliedHelp');
   return result('unknown','applicationUnknown','applicationUnknownHelp');
 }
@@ -70,6 +82,7 @@ function usable(run:StartupRun):boolean {
 export interface StartupComparison {normalMs:number;optimizedMs:number;savedMs:number;percent:number;normalCount:number;optimizedCount:number;variable:boolean;}
 export function compareStartups(history:StartupRun[],anchor?:StartupRun):StartupComparison|null {
   const reference=anchor??history[history.length-1];if(!reference)return null;
+  if(reference.condition.mode==='optimized'&&!['applied','partial'].includes(startupApplication(reference).state))return null;
   const key=comparisonKey(reference);if(!key)return null;
   const matching=history.filter(run=>usable(run)&&comparisonKey(run)===key);
   const values=(mode:string)=>matching.filter(run=>run.condition.mode===mode&&(mode==='measurement-only'||['applied','partial'].includes(startupApplication(run).state))).map(run=>run.milestones.uiReadyMs!).sort((a,b)=>a-b);
