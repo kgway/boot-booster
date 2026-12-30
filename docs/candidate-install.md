@@ -9,14 +9,18 @@
 2. ZIP内の `boot-booster` をVaultの `.obsidian/plugins/` に置きます。
 3. 更新時は `main.js`・`manifest.json`・`styles.css` の3ファイルだけを置き換えます。
    既存の `data.json` を削除したり、プラグインのフォルダごと置き換えたりしないでください。
-4. Obsidianを起動し、Boot Boosterを有効にします。確認済みのAndroid APIは1.13.8 / 1.14.4 / 1.15.0 / 1.15.1です。
+4. Obsidianを起動し、Boot Boosterを有効にします。確認済みのAndroid APIは1.13.8 / 1.14.4 / 1.15.0 / 1.15.1 / 1.16.2です。
    未確認版は通常起動し、起動後に使用するか尋ねます。初回は一覧とプラグイン本体のサイズを学習し、次回から利用します。
 
 設定・通知・コマンドは日本語と英語に対応しています。Obsidianが日本語なら日本語、それ以外なら英語が初期表示です。「言語」で切り替えると即時反映し、この端末だけに保存します。
 
 ## 今回確認すること
 
-- 1.14.10では、起動直後にタブ一覧から別のノートを開き、本文が表示されるか確認してください。デイリーノートを開く操作や、新規ノートの作成・編集・保存も試せます。
+- 1.15.1では、アプリを完全に終了して起動し直し、前の起動記録が残ることを確認してください。「未適用」を押すと理由が表示されます。
+
+- Windows版1.16.2では、再起動後に「起動状態」で先読みを確認できます。Android版1.16.2では、次の起動にも設定が残ることを確認してください。
+
+- 起動直後にタブ一覧から別のノートを開き、本文が表示されるか確認してください。デイリーノートを開く操作や、新規ノートの作成・編集・保存も試せます。
 
 - 1.14.8では、Obsidianを閉じている間と別アプリに切り替えている間に、外部のファイル管理アプリで試しのノートをVaultのフォルダに追加し、Obsidianを開いた後で一覧へ出ることを確認してください。試しのノートを外部で編集・削除した場合も確認できます。
 
@@ -57,9 +61,9 @@ Obsidianを終了し、バックアップの本体3ファイルを戻します�
 
 Close Obsidian and back up your vault before installing. Extract `boot-booster` into `.obsidian/plugins/`. When updating, replace only `main.js`, `manifest.json` and `styles.css`, keeping `data.json`. Enable Boot Booster after reopening Obsidian. This is a trial candidate; the stable release is available in Community plugins.
 
-For 1.14.10, open a restored tab immediately after startup and check that its contents appear. Try opening today's daily note and creating, editing and saving a new note.
+Open a restored tab immediately after startup and check that its contents appear. Try opening today's daily note and creating, editing and saving a new note.
 
-Validated Android versions are Obsidian API 1.13.8 / 1.14.4 / 1.15.0 / 1.15.1. Other versions use normal startup until permitted on this device. The first startup builds a reference inventory. Automatic mode measures normal startup again after an app update. The interface starts in Japanese when Obsidian uses Japanese, and in English otherwise. The Language dropdown switches it immediately and saves the preference on this device.
+Windows 1.16.2 supports metadata preloading. Restart after enabling Boot Booster. Validated Android versions are Obsidian API 1.13.8 / 1.14.4 / 1.15.0 / 1.15.1 / 1.16.2. Other Android versions use normal startup until permitted on this device. The first startup builds a reference inventory. Automatic mode measures normal startup again after an app update. The interface starts in Japanese when Obsidian uses Japanese, and in English otherwise. The Language dropdown switches it immediately and saves the preference on this device.
 
 History, its small Show all link, Copy, Clear history and JSON share one setting item. Copy and clear work with JSON closed. Startup status and diagnostics share another item. Measure normal startup disables optimizations for reference measurements; restart for each run. Timings are local observations, not native app launch time or predictions.
 

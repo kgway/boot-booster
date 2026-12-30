@@ -110,7 +110,12 @@ export class StartupRecorder {
     this.wrap(m,'loadPlugin','plugin');
     this.listen(this.app.metadataCache,'resolved',()=>{this.metadataSeen=true;this.run.milestones.metadataResolvedMs=round(this.runtime.now());});
     this.app.workspace.onLayoutReady(()=>{if(this.stopped)return;this.run.milestones.layoutReadyMs=round(this.runtime.now());this.checkUI();this.schedule(0);});
-    if(this.runtime.watchLoading)this.disposers.push(this.runtime.watchLoading(()=>this.checkUI()));
+    if(this.runtime.watchLoading)this.disposers.push(this.runtime.watchLoading(()=>{
+      if(this.run.milestones.uiReadyMs!==null)return;
+      this.checkUI();
+      // Save on the next task, even if the overlay disappeared just after a tick.
+      if(this.run.milestones.uiReadyMs!==null)this.schedule(0);
+    }));
     else this.run.unavailable.push('loading-overlay-observer');
     this.run.recorderSetupMs=round(this.runtime.now()-start);this.schedule(1000);
   }
@@ -180,7 +185,7 @@ export class StartupRecorder {
     if(fast?.background)this.run.fastStart!.background=Object.fromEntries(['startedAtMs','watchStartedAtMs','watchMs','indexMs','directories','nativeListMs','queueWaitMs','applyMs','unchanged','updated','missingChecks'].map(k=>[k,record(fast.background)[k]]));
     if(fast?.progress)this.run.fastStart!.progress=Object.fromEntries(['stage','nativePending','waitingFor'].map(k=>[k,record(fast.progress)[k]]));
     if(fast?.scheduler)this.run.fastStart!.scheduler=Object.fromEntries(['waitMs','hiddenMs','foregroundMs','quietMs','yieldMs','yields'].map(k=>[k,record(fast.scheduler)[k]]));
-    this.run.startup=queue?Object.fromEntries(['first','pluginLoading','auditRequired','waitingForInventory','waitingForMetadata','hintedWorkspaceViews','lazyLoaderPresent','failures','tabSnapshotsSkipped','metadataPreloadStarted'].map(k=>[k,queue[k]])):null;
+    this.run.startup=queue?Object.fromEntries(['first','pluginLoading','auditRequired','waitingForInventory','waitingForMetadata','hintedWorkspaceViews','lazyLoaderPresent','failures','tabSnapshotsSkipped','metadataPreloadStarted','preloadAlreadyRunning'].map(k=>[k,queue[k]])):null;
     if(queue?.pluginFiles)this.run.startup!.pluginFiles=Object.fromEntries(['nativeReads','streamReads','fallbacks','bytes','streamMs'].map(k=>[k,record(queue.pluginFiles)[k]]));
     if(fast?.phase==='verified')this.run.milestones.verificationMs??=round(typeof fast.verifiedAtMs==='number'?fast.verifiedAtMs:this.runtime.now());
     if(Array.isArray(queue?.plugins))for(const value of queue.plugins){const row=record(value),p=typeof row.id==='string'?this.run.plugins[row.id]:undefined;if(p&&p.decision!=='missing-manifest'){if(typeof row.reason==='string')p.decision=row.reason;if(typeof row.status==='string')p.status=row.status;}}
@@ -209,7 +214,8 @@ export class StartupRecorder {
     this.capture('final');this.counts();
     this.persist();this.detach();
   }
-  private persist():void{if(this.run.kind!=='startup')return;try{const value=JSON.stringify(this.run);if(value!==this.lastSaved){this.store.save(this.run);this.lastSaved=value;}}catch{/* Storage full/unavailable never blocks startup. */}}
+  saveFailed=false;
+  private persist():void{if(this.run.kind!=='startup')return;try{const value=JSON.stringify(this.run);if(value!==this.lastSaved){this.store.save(this.run);this.lastSaved=value;this.saveFailed=false;}}catch{this.saveFailed=true;}}
   private detach():void{for(const dispose of this.disposers.reverse())try{dispose();}catch{/* A later wrapper may still own the method. */}this.disposers=[];}
   dispose():void{if(this.stopped)return;if(!this.finished){this.run.status='interrupted';this.capture('unload');this.run.observation!.interruption='unload';if(this.run.milestones.uiReadyMs!==null)this.counts();this.persist();}this.stopped=true;this.runtime.cancel(this.timer);this.detach();}
 }

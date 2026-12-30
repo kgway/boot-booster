@@ -105,3 +105,9 @@ test('synchronous work cannot bypass the deadline before the timeout task gets a
 test('repeated installation keeps a single hook and restores the original reader',()=>{
  const f=fixture();assert.equal(f.io.install(),true);const first=f.fs.read;assert.equal(f.io.install(),true);assert.equal(f.fs.read,first);f.io.dispose();assert.equal(f.fs.read,f.native);assert.equal(f.io.install(),false);
 });
+test('native numeric cache busters are allowed while other query strings stay on the native reader',()=>{
+ for(const [suffix,ok] of [['?1798214518113',true],['?foo=1',false],['?1&path=b',false],['?1#x',false]] as const){
+  const f=fixture();f.port.api='1.16.2';f.a.getResourcePath=p=>'http://localhost/_capacitor_file_/vault/'+p+suffix;
+  assert.equal(f.io.install(),ok);f.io.dispose();
+ }
+});

@@ -2,7 +2,7 @@ import {App,Platform,apiVersion} from 'obsidian';
 import {IdleScheduler} from './scheduler';
 import {StartupSettings} from './policy';
 import {deferWorkspace,labelKey,ViewLabel} from './workspace-startup';
-import {supportsAndroidAdapter} from './compatibility';
+import {supportsAndroidAdapter,vaultStorageRoot} from './compatibility';
 import {patchMethods} from './method-patch';
 import {record,isMethod,parseJSON} from './runtime';
 
@@ -12,7 +12,7 @@ export class WorkspaceOptimizer {
   private labels:Record<string,ViewLabel>={};private dirty=false;private saving=false;
   private key:string;hinted=0;reason='';
   constructor(private app:App,private settings:StartupSettings,private scheduler:IdleScheduler,private allowUnverified=false){
-    this.key=`boot-booster:workspace:v1:${apiVersion}:${app.vault.adapter.getResourcePath('')}`;
+    this.key=`boot-booster:workspace:v1:${apiVersion}:${vaultStorageRoot(app.vault.adapter.getResourcePath(''))}`;
   }
   install():void{
     if(this.stopped||this.disposers.length)return;

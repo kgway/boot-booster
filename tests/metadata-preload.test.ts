@@ -22,3 +22,11 @@ test('failure remains visible to normal initialization and cannot escape plugin 
  assert.equal(startMetadataPreload(cache,'1.13.8'),true);assert.equal(cache.preload(),promise);await assert.rejects(cache.preload(),e=>e===error);
  assert.equal(startMetadataPreload({...cache,preload(){throw error;}},'1.14.4'),false);
 });
+test('Windows preload is gated independently of Android opt-in',()=>{
+ let calls=0;
+ const cache={fileCache:{},metadataCache:{},_preload(){},preload(){calls++;return Promise.resolve();}};
+ assert.equal(startMetadataPreload(cache,'1.15.1',true,true),false);
+ assert.equal(startMetadataPreload(cache,'9.8.7',true,true),false);
+ assert.equal(startMetadataPreload(cache,'1.16.2',false,true),true);
+ assert.equal(calls,1);
+});

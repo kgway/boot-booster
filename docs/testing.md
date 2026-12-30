@@ -2,9 +2,18 @@
 
 ## Compatibility
 
-Validated Android Obsidian API versions are 1.13.8, 1.14.4, 1.15.0 and 1.15.1. Desktop and iOS are not accelerated. Other Android versions use normal startup by default and ask once per version after the layout is ready. Trying the current version or enabling **Automatically try unverified app versions** takes effect on the next startup; the latter also suppresses prompts after later updates. Consent is stored on this device. Internal capability checks, snapshot validation and file guards still apply; opting in does not establish compatibility with an untested release. The validated versions are maintained in `src/compatibility.ts`.
+Validated Android Obsidian API versions are 1.13.8, 1.14.4, 1.15.0, 1.15.1 and 1.16.2. Windows 1.16.2 supports metadata preloading. Windows and Android 1.16.2 also prioritize selected Markdown notes over pending reads. Other desktop versions, macOS, Linux and iOS use normal startup. Other Android versions use normal startup by default and ask once per version after the layout is ready. Trying the current version or enabling **Automatically try unverified app versions** takes effect on the next startup; the latter also suppresses prompts after later updates. Consent is stored on this device. Internal capability checks, snapshot validation and file guards still apply; opting in does not establish compatibility with an untested release. The validated versions are maintained in `src/compatibility.ts`.
 
 ## Validation
+
+For 1.15.4, queue more than 512 reads before opening a different note. Check the body and title, verify each result, then repeat with a save between reads. An operation already running must finish first.
+
+Version 1.15.1 uses the desktop vault ID because the resource host changes after a full restart. Windows and Android tests simulated a blocked version, restarted with optimization enabled and checked that both runs remained in the table and JSON. The Android test retained an interrupted background recording. Skipped optimizations remain in history and do not contribute to speed comparisons.
+
+Version 1.15.0 uses the vault resource URL without its changing numeric timestamp for device-local storage. Android 16 with Obsidian 1.16.2 (438) reused 10,012 cached entries, finished verification, restored the selected note, found an external addition and handled folder rename, deletion and the tab overview. A separate test build treated 1.16.2 as unverified. Accepting the prompt persisted across a restart and verification completed without a second prompt.
+
+On Windows with Obsidian 1.16.2, an isolated 500-note vault and a test plugin with a 350 ms delay confirmed that metadata preloading finished during plugin initialization. In measurement-only mode the read started after the test plugin finished. Windows uses native file scanning, workspace restoration and plugin file reads. This checks execution order. It does not establish a startup time reduction for a particular vault.
+
 
 Version 1.14.10 gives the first interaction two seconds after layout readiness before requesting Android file monitoring. Input and the open tab overview can extend this window to five seconds. Active foreground operations and a hidden app can delay it further. Once started, native watcher setup cannot be preempted. Verification follows registration and checks for changes made in the meantime. Resume checks do not repeat this initial delay.
 
@@ -51,3 +60,7 @@ Regression tests cover file changes during write checks, stale verification resu
 The emulator checks do not establish physical-device performance, synchronization safety, IME behavior or compatibility with custom themes. Clipboard success was simulated; OS clipboard integration was not tested. File-list optimization is enabled only for the Android adapter versions listed in `src/compatibility.ts`; other versions use the native scanner.
 
 Keep detailed host reports, screenshots, raw logs and user trial approval records outside the public source export. Use synthetic data for reproductions and remove paths, note contents and old user-entered labels before sharing benchmark JSON.
+
+1.15.2 checks overlapping Markdown opens on Windows and Android 1.16.2. Request two different notes in one leaf without waiting between requests. Check the second file, editor value and rendered text. Repeat during Android inventory verification and reveal a restored deferred tab. Confirm the loading status clears.
+
+1.15.3 checks the title and rendered body during slow I/O on Windows and Android 1.16.2. In an isolated vault, queue multiple delayed reads before opening a note in a new tab. Confirm that pending reads yield to the note, every caller gets its own data and an earlier save remains visible. Check rename, deletion and restoration of a deferred tab. Compare editor text after normalizing line endings. Never extrapolate injected delays to everyday launch times.

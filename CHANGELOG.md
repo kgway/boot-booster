@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.15.4
+
+- Keep selected notes ahead of large backlogs on Windows and Android 1.16.2, even beyond 512 queued reads. Preserve the order of saves and other file operations.
+
+## 1.15.3
+
+- Prioritize Markdown opens over queued background reads on Windows and Android 1.16.2 without crossing a write or file watcher operation.
+- Show the resolved note title while Obsidian reads the body in a new or restored tab.
+
+## 1.15.2
+
+- Keep rapid Markdown opens in order on Windows and Android, including after startup verification.
+- Give late tab selections time to start before Android file watching begins.
+
+## 1.15.1
+
+- Keep desktop history, recording mode and language across full restarts using a stable vault identifier.
+- Show metadata read times on desktop and display short phases in milliseconds.
+- Explain skipped optimizations in history and hide comparisons on unaccelerated runs.
+
+## 1.15.0
+
+- Support Android Obsidian 1.16.2. Keep startup preferences, version choices and cached inventories accessible when resource URLs change between launches.
+- Start metadata loading early on Windows Obsidian 1.16.2. Keep Android file scanning and tab optimizations separate.
+
 ## 1.14.10
 
 - Give startup note creation, Daily Notes and tab selection time to finish before Android file monitoring starts.

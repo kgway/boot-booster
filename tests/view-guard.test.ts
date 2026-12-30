@@ -110,3 +110,39 @@ test('an active note request also waits for our in-flight non-file view',async()
  const graph=fn.call(leaf,{type:'graph',active:true}),note=fn.call(leaf,{type:'markdown',state:{file:'note.md'},active:true});
  assert.deepEqual(types,['graph']);finish();await Promise.all([graph,note]);assert.deepEqual(types,['graph','markdown']);assert.equal(scheduler.hasForeground(),false);
 });
+
+test('native busy Markdown opens keep their order after verification and on desktop',async()=>{
+ const leaf={working:false},seen:string[]=[];
+ const fn=guardViewState(async(state:any)=>{
+  if(leaf.working)return;
+  leaf.working=true;await Promise.resolve();seen.push(state.state.file);leaf.working=false;
+ },{owns:()=>true,scanning:()=>false,ensure:()=>assert.fail(),scheduler:new IdleScheduler()});
+ const tasks=['a.md','b.md','c.md'].map(file=>fn.call(leaf,{type:'markdown',active:true,state:{file}}));
+ assert.equal(leaf.working,true);
+ await Promise.all(tasks);assert.deepEqual(seen,['a.md','b.md','c.md']);
+});
+
+test('queued opens respect a change of focus and a closed tab, even after a failed read',async()=>{
+ for(const close of [false,true]){
+  const workspace={activeLeaf:{}},leaf:any={working:false,workspace,parent:{}},seen:boolean[]=[];
+  const fn=guardViewState(async(state:any)=>{
+   if(leaf.working)return;
+   leaf.working=true;await Promise.resolve();leaf.working=false;
+   if(state.state.file==='a.md')throw Error('missing');
+   seen.push(state.active);
+  },{owns:()=>true,scanning:()=>false,ensure:()=>assert.fail(),scheduler:new IdleScheduler()});
+  const request={type:'markdown',active:true,state:{file:'b.md'}};
+  const first=fn.call(leaf,{...request,state:{file:'a.md'}}),second=fn.call(leaf,request);
+  if(close)leaf.parent=null;else workspace.activeLeaf={};
+  await Promise.all([assert.rejects(first,/missing/),second]);
+  assert.deepEqual(seen,close?[]:[false]);assert.equal(request.active,true);
+ }
+});
+
+test('two reveals of the same deferred note share the check and native completion',async()=>{
+ const f=fixture(),state={type:'markdown',state:{file:'tab.md'}};
+ Object.assign(f.leaf,{isDeferred:true});
+ const first=f.wrapped.call(f.leaf,state),second=f.wrapped.call(f.leaf,state);
+ assert.equal(first,second);f.finish();await second;
+ assert.equal(f.checks(),1);assert.equal(f.calls(),1);
+});

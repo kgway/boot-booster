@@ -24,7 +24,7 @@ export class PluginFiles {
   for(const value of Object.values(record(p.manifests))){
    const m=record(value),dir=m.dir;if(typeof dir!=='string'||!dir.startsWith(p.configDir+'/plugins/')||dir.includes('\\')||dir.split('/').some((x:string)=>!x||x==='.'||x==='..'))continue;
    try{const path=dir+'/main.js',uri=a.getResourcePath(path);if(typeof uri!=='string')continue;const url=new URL(uri);
-    if(!['http:','https:'].includes(url.protocol)||url.hostname!=='localhost'||url.port||url.search||url.hash||!url.pathname.startsWith('/_capacitor_file_/'))continue;
+    if(!['http:','https:'].includes(url.protocol)||url.hostname!=='localhost'||url.port||(url.search&&!/^\?\d+$/.test(url.search))||url.username||url.password||url.hash||!url.pathname.startsWith('/_capacitor_file_/'))continue;
     const full=a.getFullPath(path);if(typeof full==='string')targets.set(full,{key:JSON.stringify([p.api,dir,m.version??'']),uri});
    }catch{/* An invalid native resource URL uses the native reader. */}
   }

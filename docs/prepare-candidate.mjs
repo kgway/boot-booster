@@ -68,7 +68,7 @@ const record = { schema: 2, version, date: new Date().toISOString(), status: 'lo
     ...(hostVerified ? { evidence: hostEvidenceName, evidenceSHA256: inputHashes[hostEvidenceName], checks: hostEvidence.checks } : {}),
     ...(typeof hostEvidence?.previousVersion === 'string' ? { previousVersion: hostEvidence.previousVersion } : {}) },
   scope: { privateVaultAccess: false, published: false, distribution: 'private-trial' },
-  limitations: [hostVerified ? 'Functional checks in a synthetic Android emulator only; no physical-device, IME or sync validation.' : 'No matching Android host evidence for this candidate.', 'Emulator timing samples are illustrative; physical-device startup speed and stability are unverified.',
+  limitations: [hostVerified ? 'Functional checks in isolated test vaults. See the matching host report for platforms and limitations.' : 'No matching Android host evidence for this candidate.', 'Emulator timing samples are illustrative; physical-device startup speed and stability are unverified.',
     ...(pkg.license ? [] : ['License and public identity remain undecided.']), 'This is a private trial artifact; public distribution and submission require a separate decision.'] };
 const json = JSON.stringify(record, null, 2) + '\n';
 fs.writeFileSync(path.join(evidence, 'record.json'), json);
